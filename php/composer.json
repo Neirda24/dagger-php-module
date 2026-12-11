@@ -1,11 +1,9 @@
 {
-  "name": "daggermodule/dagger-php-module",
-  "description": "",
-  "version": "1.0.0",
+  "name": "daggermodule/php",
+  "description": "PHP toolchain for Dagger: Composer, PHPUnit, PHPStan and PHP-CS-Fixer checks configured from composer.json",
   "minimum-stability": "dev",
-  "license": "proprietary",
-  "authors": [
-  ],
+  "prefer-stable": true,
+  "license": "Apache-2.0",
   "repositories": [
     {
       "type": "path",
@@ -13,17 +11,13 @@
     }
   ],
   "require": {
-    "php": "^8.1",
-    "dagger/dagger": "*@dev"
+    "php": "^8.2",
+    "composer/semver": "^3.4",
+    "dagger/module-clients": "*@dev"
   },
   "autoload": {
     "psr-4": {
       "DaggerModule\\": "src/"
-    }
-  },
-  "config": {
-    "platform": {
-      "php": "8.3.7"
     }
   }
 }

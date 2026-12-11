@@ -1,0 +1,21 @@
+[modules.php]
+source = "./php"
+
+[modules.php.settings]
+path = "tests/fixtures/library"
+
+[modules.tests]
+source = "./.dagger/modules/tests"
+
+[modules.dagger-php-sdk]
+source = "github.com/dagger/php-sdk@v1.5.0"
+
+[sdks.php]
+module = "dagger-php-sdk"
+
+[sdks.php.scopes.php]
+is-module = true
+
+[sdks.php.scopes.".dagger/modules/tests"]
+is-module = true
+clients = ["./php"]

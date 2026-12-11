@@ -1,0 +1,25 @@
+{
+    "name": "fixture/library",
+    "description": "Tiny library that passes PHPUnit, PHPStan and PHP CS Fixer.",
+    "license": "MIT",
+    "type": "library",
+    "require": {
+        "php": "^8.2",
+        "ext-bcmath": "*"
+    },
+    "require-dev": {
+        "friendsofphp/php-cs-fixer": "^3.64",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fixture\\Library\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Fixture\\Library\\Tests\\": "tests/"
+        }
+    }
+}
