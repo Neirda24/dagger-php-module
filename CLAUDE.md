@@ -2,98 +2,51 @@
 
 ## Overview
 
-This is a Dagger module monorepo providing a "ready to use" PHP/Symfony CI/CD toolchain. It exposes an intuitive fluent API for building PHP containers with common tools pre-integrated.
+A Dagger module that runs a PHP project's toolchain (Composer, PHPUnit, PHPStan, PHP-CS-Fixer) as Dagger checks. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0 (CLI v1.0.0-beta.31 or later) and the PHP SDK `github.com/dagger/php-sdk` v1.5.0. User documentation is in `README.md`.
 
-## Module Structure
+## Layout
 
 ```
 dagger-php-module/
-├── php/        # Main module — PHP container builder (all tools integrated)
-├── phpstan/    # Separate module — Static analysis via PHPStan
-└── app/        # Demo/test module — usage examples, not for production use
+├── dagger.toml                  # workspace: installs php (on tests/fixtures/library), tests, the PHP SDK
+├── dagger.lock                  # pinned image digests (dagger lock update)
+├── php/                         # the module
+│   ├── src/Php.php              # constructor (settings), checks, functions
+│   ├── src/ComposerProject.php  # PHP version and extensions from composer.json / composer.lock
+│   ├── src/Dependencies.php     # enum LOCKED / LOWEST / HIGHEST
+│   └── dagger-module.toml
+├── .dagger/modules/tests/       # test module: calls php as a client against the fixtures
+└── tests/fixtures/              # library, minimal, failing
 ```
 
-### Module dependencies
-```
-app → php
-app → phpstan
-phpstan → (none, uses official image ghcr.io/phpstan/phpstan)
-```
-
-## Key Architecture Decisions
-
-- **Composer and PIE are integrated into the `php/` module** (not standalone). This keeps the fluent API ergonomic: `dag()->php()->withComposer()->install()->endComposer()->withPie()->install()->endPie()`.
-- **PECL is included for legacy extensions** not yet available via PIE (e.g. redis, imagick).
-- **PHPStan uses its official Docker image** (`ghcr.io/phpstan/phpstan`) to avoid managing a PHP container with PHPStan installed separately.
-- **Symfony tooling is a sub-object** (`withSymfony()`) to keep Symfony-specific concerns isolated.
-
-## Development Commands
+## Commands
 
 ```bash
-# Set up development environment for php module (generates SDK)
-dagger develop -m ./php
-
-# List exposed functions
-dagger functions -m ./php
-dagger functions -m ./phpstan
-
-# Run the demo app (interactive terminal)
-dagger call -m ./app debug terminal
-
-# Run PHPUnit tests via app
-dagger call -m ./app test --sources=.
-
-# Run static analysis via app
-dagger call -m ./app analyse --sources=.
-
-# PHPStan standalone
-dagger call -m ./phpstan analyse --sources=./src --level=5
+dagger check -l                  # list the checks (php/* and tests/*)
+dagger check                     # run everything: the tests module is the test suite
+dagger check tests/              # only the tests of the module
+dagger api call php info         # what the module detects on the project set in dagger.toml
+dagger generate -y               # regenerate the SDK/client code after changing a module's signature
 ```
 
-## php/ Module — Fluent API Overview
+Run `dagger generate -y` after any change to the constructor, a function signature or an attribute, before `dagger check`.
 
-```php
-dag()
-    ->php('8.3-cli')                    // PHP version/tag
-    ->withSources($dir)                 // mount source code
-    ->withComposer()                    // Composer sub-object
-        ->install()
-    ->endComposer()
-    ->withPie()                         // PIE extension installer
-        ->install(['xdebug/xdebug'])
-    ->endPie()
-    ->withPecl()                        // PECL legacy installer
-        ->install(['redis'])
-    ->endPecl()
-    ->withSymfony()                     // Symfony tooling
-        ->clearCache()
-        ->migrate()
-    ->endSymfony()
-    ->phpunit()                         // run PHPUnit (returns Container)
-    ->container()                       // export Container
-```
+## Design rules
 
-## phpstan/ Module
+- Settings are constructor arguments of `Php`. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
+- The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container. It never runs a command: nothing executes until a check or function asks for a result.
+- A check takes no arguments: `dagger check` cannot pass any. Arguments of a tool are settings (`phpunitArgs`, `phpstanArgs`).
+- One `sync()` per check. A check that has nothing to run returns without failing (Dagger has no "skipped" status); `info` and the `tools` setting expose what runs.
+- No fluent builder and no sub-objects. Each module function call starts a PHP process, so chained calls would pay that cost at every step.
+- Layer order is for caching: tools and extensions, then the manifests (`composer.json`, `composer.lock`, `auth.json`) copied file by file with `withFile` (a `withDirectory` with `include` would key the layer on the whole project) and `composer install --no-scripts --no-autoloader`, then the sources, then `dump-autoload`. Editing a source file must not invalidate the install.
+- A function result is cached with no expiry, so anything time-dependent (`composer audit`) is a function, not a check.
 
-```php
-dag()
-    ->phpstan()
-    ->analyse($sources, level: '8', config: 'phpstan.neon')
-```
+## Daggerverse standards
 
-## Daggerverse Standards Applied
+- `#[Doc]` on every class, function and parameter.
+- `#[ListOfType('string')]` on every `array` parameter, with a `@param list<string>` docblock.
+- Code comments follow the global budget: one-line docblocks, no history.
 
-- `#[Doc]` on all classes, methods, and parameters
-- `#[ListOfType('string')]` on all `array` parameters
-- `#[DefaultPath('.')]` + `#[Ignore(...)]` on `Directory` inputs
-- Fluent builder pattern with `clone $this` for immutability
-- Cache volumes keyed by PHP version for apt and composer caches
-- `endXxx()` pattern to return to the parent in the chain
+## Tests
 
-## Testing Changes
-
-After modifying a module, run:
-```bash
-dagger develop -m ./php       # re-generate SDK
-dagger call -m ./app debug terminal  # smoke test
-```
+Add a fixture under `tests/fixtures/` and a `#[DaggerFunction, Check]` method in `.dagger/modules/tests/src/Tests.php`. The tests module calls `php` through the generated client (`Dagger\Clients\Php\Client`), passing the fixture as `source` and the workspace explicitly. Then run `dagger check`.
