@@ -24,7 +24,7 @@ dagger-php-module/
 ```bash
 dagger check -l                  # list the checks (php/* and tests/*)
 dagger check                     # run everything: the tests module is the test suite
-dagger check tests/              # only the tests of the module
+dagger check tests               # only the tests of the module
 dagger api call php info         # what the module detects on the project set in dagger.toml
 dagger generate -y               # regenerate the SDK/client code after changing a module's signature
 ```

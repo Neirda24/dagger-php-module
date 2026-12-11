@@ -200,6 +200,29 @@ if (false === $check->pass()) {
 - There is no matrix setting. See the section above.
 - `composer audit` is a function, not a check.
 
+## Development
+
+The repository tests itself. `dagger.toml` installs the `php` module on `tests/fixtures/library`, and the `tests` module (`.dagger/modules/tests`) calls it through its generated client against the projects in `tests/fixtures`.
+
+```shell
+dagger check                            # the module's checks on the fixture, and the tests
+dagger check tests                      # only the tests
+dagger api call php info
+dagger api call php container terminal
+```
+
+After a change to the constructor, a function signature or an attribute, run `dagger generate -y` before `dagger check`. A change inside a function body needs nothing.
+
+To try your checkout on a real project, install the module from its local path in that project:
+
+```shell
+cd path/to/your/app
+dagger module install path/to/dagger-php-module/php
+dagger check
+```
+
+The `source` in the project's `dagger.toml` then points at your checkout, so the next command uses every change you make to the module, with no commit or tag. Point it back at `github.com/Neirda24/dagger-php-module/php@<version>` when you are done.
+
 ## License
 
 Apache-2.0. See [LICENSE](php/LICENSE).
