@@ -18,3 +18,9 @@ jobs:
           # The latest channel still serves 0.21.x, which cannot load a Dagger 1.0 workspace.
           version: v1.0.0-beta.31
           verb: check
+      - name: Checks with the lowest dependencies
+        uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0-beta.31
+          verb: check
+          args: --env lowest
