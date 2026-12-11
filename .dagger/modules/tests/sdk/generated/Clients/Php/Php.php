@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Dagger\Clients\Php;
 
 /**
- * PHP toolchain: Composer, PHPUnit, PHPStan and PHP-CS-Fixer checks, configured from composer.json
+ * PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json
  */
 class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble, \Dagger\Node
 {
@@ -59,16 +59,7 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Run PHPUnit, when phpunit.xml.dist, phpunit.xml or phpunit.dist.xml exists. Arguments come from the phpunitArgs setting
-     */
-    public function phpunit(): \Dagger\Check
-    {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('phpunit');
-        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
-    }
-
-    /**
-     * Run PHPStan, when phpstan.neon, phpstan.neon.dist or phpstan.dist.neon exists. Arguments come from the phpstanArgs setting
+     * Run PHPStan, when phpstan.neon, phpstan.neon.dist or phpstan.dist.neon exists or the phpstanConfig setting names a file. Arguments come from the phpstanArgs setting
      */
     public function phpstan(): \Dagger\Check
     {
@@ -77,11 +68,56 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists
+     * Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file
      */
     public function csFixer(): \Dagger\Check
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('csFixer');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Check the code with Rector, when rector.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting
+     */
+    public function rector(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('rector');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Check the coding standard with PHP_CodeSniffer, when .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist exists or the phpcsConfig setting names a file. Arguments come from the phpcsArgs setting
+     */
+    public function phpcs(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('phpcs');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Lint the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one
+     */
+    public function magoLint(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('magoLint');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Analyze the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one
+     */
+    public function magoAnalyze(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('magoAnalyze');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Check the formatting with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one
+     */
+    public function magoFormat(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('magoFormat');
         return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
@@ -92,6 +128,27 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('csFixerFix');
         return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Refactor the code with Rector, as changes to apply to the workspace
+     */
+    public function rectorFix(): \Dagger\Changeset
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('rectorFix');
+        return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Run PHPUnit with these arguments. Not a check: dagger check does not run the tests
+     */
+    public function phpunit(?array $args = []): \Dagger\Container
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('phpunit');
+        if (null !== $args) {
+        $innerQueryBuilder->setArgument('args', $args);
+        }
+        return new \Dagger\Container($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
     /**

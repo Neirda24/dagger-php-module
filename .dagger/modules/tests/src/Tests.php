@@ -10,17 +10,23 @@ use Dagger\Attribute\DaggerObject;
 use Dagger\Attribute\Doc;
 use Dagger\Check as CheckResult;
 use Dagger\Clients\Php\Client as PhpModule;
+use Dagger\Clients\Php\Php;
 use Dagger\Clients\Php\PhpDependencies;
 use Dagger\Directory;
-use Dagger\ReturnType;
 use Dagger\Workspace;
+use GraphQL\Exception\QueryError;
 use RuntimeException;
 use Throwable;
 
 use function Dagger\core;
+use function array_merge;
+use function implode;
+use function in_array;
+use function is_string;
 use function json_decode;
 use function json_encode;
 use function str_contains;
+use function str_starts_with;
 use function version_compare;
 
 #[DaggerObject]
@@ -76,6 +82,15 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('mbstring is not built into every php image: php:8.6-cli lacks it, so it is installed')]
+    public function installsMbstring(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: self::project(['name' => 'acme/app', 'require' => ['ext-mbstring' => '*']]), version: '8.6');
+
+        $php->container()->withExec(['php', '-r', 'exit(extension_loaded("mbstring") ? 0 : 1);'])->sync();
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('Packages from a path repository install')]
     public function installsPathRepositories(): void
     {
@@ -89,32 +104,74 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Every check passes on a library that configures every tool, called from another module')]
+    #[Doc('Every check passes on a library that configures every tool, and its tests pass, called from another module')]
     public function libraryPasses(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['composer-validate', 'phpunit', 'phpstan', 'cs-fixer']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['composer-validate', 'phpstan', 'cs-fixer']);
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
-        self::assertPasses($php->phpunit(), 'phpunit');
         self::assertPasses($php->phpstan(), 'phpstan');
         self::assertPasses($php->csFixer(), 'cs-fixer');
+        $php->phpunit()->sync();
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A failing test fails the phpunit check, and the phpunitArgs setting reaches PHPUnit')]
+    #[Doc('A failing test fails the phpunit function, and its args reach PHPUnit')]
     public function failingTestFails(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'));
 
-        self::assertFails($php->phpunit(), 'exit code', 'phpunit');
+        $php->phpunit(args: ['--filter', 'noTestHasThisName'])->sync();
 
-        $run = $php->container()->withExec(['vendor/bin/phpunit'], expect: ReturnType::FAILURE);
-        if (false === str_contains($run->stdout(), 'FAILURES!')) {
-            throw new RuntimeException("PHPUnit itself should report the failure, it printed: {$run->stdout()}");
+        try {
+            $php->phpunit()->sync();
+        } catch (QueryError $error) {
+            $stdout = $error->getErrorDetails()['extensions']['stdout'] ?? null;
+            if (true === is_string($stdout) && true === str_contains($stdout, 'FAILURES!')) {
+                return;
+            }
+
+            throw new RuntimeException('PHPUnit itself should report the failure, the error is: ' . json_encode($error->getErrorDetails()));
         }
 
-        $filtered = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), phpunitArgs: ['--filter', 'noTestHasThisName']);
-        self::assertPasses($filtered->phpunit(), 'phpunit with the phpunitArgs setting filtering out the failing test');
+        throw new RuntimeException('phpunit should fail on a failing test, it passed');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Rector, PHP_CodeSniffer and Mago pass on clean code, and rector-fix changes nothing')]
+    public function qualityPasses(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('quality'));
+
+        self::assertPasses($php->rector(), 'rector');
+        self::assertPasses($php->phpcs(), 'phpcs');
+        self::assertPasses($php->magoLint(), 'mago-lint');
+        self::assertPasses($php->magoAnalyze(), 'mago-analyze');
+        self::assertPasses($php->magoFormat(), 'mago-format');
+
+        $changes = $php->rectorFix();
+        $paths = array_merge($changes->addedPaths(), $changes->modifiedPaths(), $changes->removedPaths());
+        if ([] !== $paths) {
+            throw new RuntimeException('rector-fix should change nothing, it changed: ' . implode(', ', $paths));
+        }
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('A violation fails the rector, phpcs and Mago checks, and rector-fix fixes the Rector one')]
+    public function qualityViolationsFail(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'));
+
+        self::assertFails($php->rector(), 'src/DeadCode.php', 'rector');
+        self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs');
+        self::assertFails($php->magoLint(), 'no-empty', 'mago-lint');
+        self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze');
+        self::assertFails($php->magoFormat(), 'need formatting', 'mago-format');
+
+        $modified = $php->rectorFix()->modifiedPaths();
+        if (['src/DeadCode.php'] !== $modified) {
+            throw new RuntimeException('rector-fix should modify src/DeadCode.php only, it modified: ' . implode(', ', $modified));
+        }
     }
 
     #[DaggerFunction, Check]
@@ -124,9 +181,40 @@ final class Tests
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'));
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
-        self::assertPasses($php->phpunit(), 'phpunit');
         self::assertPasses($php->phpstan(), 'phpstan');
         self::assertPasses($php->csFixer(), 'cs-fixer');
+        self::assertPasses($php->rector(), 'rector');
+        self::assertPasses($php->phpcs(), 'phpcs');
+        self::assertPasses($php->magoLint(), 'mago-lint');
+        self::assertPasses($php->magoAnalyze(), 'mago-analyze');
+        self::assertPasses($php->magoFormat(), 'mago-format');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('info names a tool that composer.json requires and no configuration file enables, and so does a tools setting that lists it')]
+    public function hintsAtUnconfiguredTools(): void
+    {
+        $source = self::project(['name' => 'acme/app', 'require-dev' => ['phpstan/phpstan' => '^2.1', 'carthage-software/mago' => '^1.0']]);
+
+        $info = PhpModule::php(ws: $this->ws, source: $source)->info();
+        foreach (
+            [
+                'not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it',
+                'carthage-software/mago is required, add a configuration file to run it',
+            ] as $hint
+        ) {
+            if (false === str_contains($info, $hint)) {
+                throw new RuntimeException("info should say \"{$hint}\", it says:\n{$info}");
+            }
+        }
+
+        $strict = PhpModule::php(ws: $this->ws, source: $source, tools: ['phpstan']);
+        self::assertFails($strict->phpstan(), 'none was found. phpstan/phpstan is required, add a configuration file to run it.', 'phpstan listed in tools');
+
+        $minimal = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'))->info();
+        if (true === str_contains($minimal, 'is required')) {
+            throw new RuntimeException("info of minimal should hint at no tool, it says:\n{$minimal}");
+        }
     }
 
     #[DaggerFunction, Check]
@@ -136,10 +224,121 @@ final class Tests
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan']);
 
         self::assertFails($php->phpstan(), 'phpstan needs', 'phpstan');
-        self::assertPasses($php->phpunit(), 'phpunit');
+        self::assertPasses($php->csFixer(), 'cs-fixer');
+
+        $rector = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['rector', 'mago-format']);
+        self::assertFails($rector->rector(), 'rector needs rector.php', 'rector');
+        self::assertFails($rector->magoFormat(), 'mago-format needs mago.toml', 'mago-format');
+        self::assertPasses($rector->magoLint(), 'mago-lint');
 
         $typo = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['php-stan']);
-        self::assertFails($typo->phpunit(), 'Unknown tools setting: php-stan', 'phpunit with a typo in tools');
+        self::assertFails($typo->composerValidate(), 'Unknown tools setting: php-stan', 'composer-validate with a typo in tools');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The phpstanConfig setting picks the configuration file, even when no default one exists')]
+    public function configSettingPicksTheFile(): void
+    {
+        $alt = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['phpstan'], phpstanConfig: 'phpstan-alt.dist.neon');
+        self::assertPasses($alt->phpstan(), 'phpstan with phpstan-alt.dist.neon');
+        if (false === str_contains($alt->info(), 'phpstan            phpstan-alt.dist.neon (phpstanConfig setting)')) {
+            throw new RuntimeException("info should name phpstan-alt.dist.neon, it says:\n{$alt->info()}");
+        }
+
+        $missing = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), phpstanConfig: 'missing.neon');
+        self::assertFails($missing->phpstan(), 'missing.neon', 'phpstan with a missing configuration file');
+
+        $source = $this->fixture('library')
+            ->withoutFile('phpstan.dist.neon')
+            ->withNewFile('ci.neon', "parameters:\n    level: 0\n    paths:\n        - broken.php\n")
+            ->withNewFile('broken.php', "<?php\n\nundefined_function();\n");
+        $ci = PhpModule::php(ws: $this->ws, source: $source, tools: ['phpstan'], phpstanConfig: 'ci.neon');
+        self::assertFails($ci->phpstan(), 'undefined_function', 'phpstan with ci.neon and no default configuration');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The csFixerConfig, rectorConfig, phpcsConfig and magoConfig settings reach their tools')]
+    public function configSettingsReachEveryTool(): void
+    {
+        $failing = $this->fixture('failing');
+        $source = $failing
+            ->withoutFile('rector.php')
+            ->withoutFile('phpcs.xml.dist')
+            ->withoutFile('mago.toml')
+            ->withFile('rector-ci.php', $failing->file('rector.php'))
+            ->withFile('phpcs-ci.xml', $failing->file('phpcs.xml.dist'))
+            ->withFile('mago-ci.toml', $failing->file('mago.toml'));
+        $php = PhpModule::php(ws: $this->ws, source: $source, rectorConfig: 'rector-ci.php', phpcsConfig: 'phpcs-ci.xml', magoConfig: 'mago-ci.toml');
+
+        self::assertFails($php->rector(), 'src/DeadCode.php', 'rector with rectorConfig');
+        self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs with phpcsConfig');
+        self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze with magoConfig');
+
+        $csFixer = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), csFixerConfig: 'missing-cs.php');
+        self::assertFails($csFixer->csFixer(), 'missing-cs.php', 'cs-fixer with a missing csFixerConfig');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('phpstan/extension-installer generates its configuration during the install')]
+    public function runsComposerPlugins(): void
+    {
+        $source = self::project([
+            'name' => 'acme/app',
+            'require' => ['php' => '^8.2'],
+            'require-dev' => ['phpstan/phpstan' => '^2.1', 'phpstan/extension-installer' => '^1.4', 'phpstan/phpstan-phpunit' => '^2.0'],
+            'config' => ['allow-plugins' => ['phpstan/extension-installer' => true]],
+        ]);
+        $generated = PhpModule::php(ws: $this->ws, source: $source)->container()
+            ->file('vendor/phpstan/extension-installer/src/GeneratedConfig.php')
+            ->contents();
+
+        if (false === str_contains($generated, 'phpstan/phpstan-phpunit')) {
+            throw new RuntimeException("GeneratedConfig.php should list phpstan/phpstan-phpunit, it holds:\n{$generated}");
+        }
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('A global Composer plugin, given as name=constraint, applies to the install: symfony/flex with SYMFONY_REQUIRE pins symfony/console')]
+    public function installsGlobalPackages(): void
+    {
+        $php = PhpModule::php(
+            ws: $this->ws,
+            source: self::project(['name' => 'acme/app', 'require' => ['php' => '^8.2', 'symfony/console' => '^6.4 || ^7.0']]),
+            environment: ['SYMFONY_REQUIRE=6.4.*'],
+            dependencies: PhpDependencies::HIGHEST,
+            globalPackages: ['symfony/flex=^2.0'],
+        );
+
+        $installed = self::installedVersion($php, 'symfony/console');
+        if (false === str_starts_with($installed, 'v6.4.')) {
+            throw new RuntimeException("SYMFONY_REQUIRE=6.4.* should install symfony/console 6.4, it installed {$installed}");
+        }
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('minimumStability dev keeps stable versions with HIGHEST, passes composer-validate, and needs LOWEST or HIGHEST')]
+    public function appliesMinimumStability(): void
+    {
+        $source = self::project(['name' => 'acme/app', 'description' => 'Test project', 'require' => ['php' => '^8.2', 'psr/log' => '^3.0']]);
+        $php = PhpModule::php(ws: $this->ws, source: $source, dependencies: PhpDependencies::HIGHEST, minimumStability: 'dev');
+
+        $installed = self::installedVersion($php, 'psr/log');
+        if (true === str_contains($installed, 'dev')) {
+            throw new RuntimeException("HIGHEST should prefer a stable psr/log, it installed {$installed}");
+        }
+
+        $lock = json_decode($php->container()->file('composer.lock')->contents(), true);
+        if ('dev' !== ($lock['minimum-stability'] ?? null)) {
+            throw new RuntimeException('The install should run with minimum-stability dev, composer.lock says: ' . json_encode($lock['minimum-stability'] ?? null));
+        }
+
+        self::assertPasses($php->composerValidate(), 'composer-validate with minimumStability dev');
+
+        $locked = PhpModule::php(ws: $this->ws, source: $source, minimumStability: 'dev');
+        self::assertFails($locked->composerValidate(), 'needs the dependencies setting LOWEST or HIGHEST', 'minimumStability with LOCKED');
+
+        $unknown = PhpModule::php(ws: $this->ws, source: $source, dependencies: PhpDependencies::HIGHEST, minimumStability: 'nightly');
+        self::assertFails($unknown->composerValidate(), 'Unknown minimumStability setting: nightly', 'minimumStability nightly');
     }
 
     #[DaggerFunction, Check]
@@ -156,15 +355,14 @@ final class Tests
     public function installsLowestDependencies(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), dependencies: PhpDependencies::LOWEST);
-        $show = json_decode($php->container()->withExec(['composer', 'show', 'phpunit/phpunit', '--format=json'])->stdout(), true);
-        $installed = $show['versions'][0] ?? throw new RuntimeException('composer show phpunit/phpunit gave no version');
+        $installed = self::installedVersion($php, 'phpunit/phpunit');
 
         // composer.lock of the fixture holds 11.5.58; the lowest version without a security advisory is older.
         if (true !== version_compare($installed, '11.5.58', '<')) {
             throw new RuntimeException("LOWEST should install a phpunit/phpunit older than the locked 11.5.58, it installed {$installed}");
         }
 
-        self::assertPasses($php->phpunit(), 'phpunit');
+        $php->phpunit()->sync();
     }
 
     #[DaggerFunction, Check]
@@ -221,10 +419,35 @@ final class Tests
         }
     }
 
+    private static function installedVersion(Php $php, string $package): string
+    {
+        $show = json_decode($php->container()->withExec(['composer', 'show', $package, '--format=json'])->stdout(), true);
+
+        return $show['versions'][0] ?? throw new RuntimeException("composer show {$package} gave no version");
+    }
+
+    // The message of a failed check, followed by the output of the command that failed.
     private static function failure(CheckResult $check): ?string
     {
         try {
-            return true === $check->pass() ? null : ($check->error()?->message() ?? 'no error message');
+            if (true === $check->pass()) {
+                return null;
+            }
+
+            $error = $check->error();
+            if (null === $error) {
+                return 'no error message';
+            }
+
+            $output = [$error->message()];
+            foreach ($error->values() as $value) {
+                $value = (array) $value;
+                if (true === in_array($value['Name'] ?? null, ['stdout', 'stderr'], true)) {
+                    $output[] = (string) json_decode((string) $value['Value'], true);
+                }
+            }
+
+            return implode("\n", $output);
         } catch (Throwable $error) {
             return $error->getMessage();
         }

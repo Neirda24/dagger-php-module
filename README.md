@@ -1,6 +1,6 @@
 # PHP
 
-The PHP module runs Composer, PHPUnit, PHPStan and PHP-CS-Fixer on any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs a check for every tool whose configuration file it finds.
+The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago on any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs a check for every tool whose configuration file it finds. PHPUnit is a function, not a check: see [Run the tests](#run-the-tests).
 
 ## Requirements
 
@@ -27,6 +27,7 @@ dagger api call php info          # what the module found and what each check wi
 dagger check -l                   # list the checks
 dagger check                      # run every check
 dagger check -i                   # run the checks, open an interactive shell where one fails
+dagger api call php phpunit       # run the tests
 ```
 
 `info` runs no tool. Start with it when a check does not do what you expect.
@@ -35,19 +36,54 @@ dagger check -i                   # run the checks, open an interactive shell wh
 
 | Check | Runs | Runs when |
 | --- | --- | --- |
-| `php/composer-validate` | `composer validate --no-check-publish` | A `composer.json` exists. Without one the check fails and names the `path` setting |
-| `php/phpunit` | `vendor/bin/phpunit` | `phpunit.xml`, `phpunit.xml.dist` or `phpunit.dist.xml` exists |
-| `php/phpstan` | `vendor/bin/phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon` exists |
-| `php/cs-fixer` | `vendor/bin/php-cs-fixer fix --dry-run --diff` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` exists |
+| `php/composer-validate` | `composer validate --no-check-publish`, plus `--no-check-lock` with `LOWEST` and `HIGHEST` | A `composer.json` exists. Without one the check fails and names the `path` setting |
+| `php/phpstan` | `vendor/bin/phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon` exists, or `phpstanConfig` is set |
+| `php/cs-fixer` | `vendor/bin/php-cs-fixer fix --dry-run --diff` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` exists, or `csFixerConfig` is set |
+| `php/rector` | `vendor/bin/rector process --dry-run --no-progress-bar` | `rector.php` exists, or `rectorConfig` is set |
+| `php/phpcs` | `vendor/bin/phpcs -q` | `.phpcs.xml`, `phpcs.xml`, `.phpcs.xml.dist` or `phpcs.xml.dist` exists, or `phpcsConfig` is set |
+| `php/mago-lint` | `vendor/bin/mago lint` | A Mago configuration file exists, or `magoConfig` is set |
+| `php/mago-analyze` | `vendor/bin/mago analyze` | Same as `mago-lint` |
+| `php/mago-format` | `vendor/bin/mago format --check` | Same as `mago-lint` |
+
+Mago reads the first of `mago.toml`, `mago.yaml`, `mago.yml`, `mago.json`, `mago.dist.toml`, `mago.dist.yaml`, `mago.dist.yml` and `mago.dist.json`, and so does the module. Its three checks are separate. A project that uses Mago only to format its code skips the other two in its `dagger.toml`:
+
+```toml
+[modules.php]
+check.skip = ["mago-lint", "mago-analyze"]
+```
+
+Dagger ignores a name in `check.skip` that matches no check, without an error: `dagger check -l` shows what remains.
 
 ```shell
-dagger check php/phpunit          # one check
-dagger check 'php/*stan'          # a pattern
+dagger check php/phpstan          # one check
+dagger check 'php/mago-*'         # a pattern
 ```
 
 A tool whose configuration file is missing is skipped, and its check passes: Dagger has no "skipped" status. Use `info` to see what runs, and the `tools` setting to require tools (see [Settings](#settings)).
 
 A configured tool whose binary is not installed fails with a message naming the Composer package to add to `require-dev`.
+
+## Run the tests
+
+`dagger check` does not run the test suite. A check takes no arguments, a test run often needs some, and a project may use another runner than PHPUnit. `phpunit` is a function that takes PHPUnit's arguments and returns the container it ran in.
+
+```shell
+dagger api call php phpunit                                    # exits non-zero when a test fails, with PHPUnit's output
+dagger api call php phpunit stdout                             # prints PHPUnit's report when the tests pass too
+dagger api call php phpunit --args=--filter,CalculatorTest stdout
+```
+
+`phpunit terminal` opens no shell when a test fails. To debug, open one with `dagger api call php container terminal` and run `vendor/bin/phpunit` by hand.
+
+`dagger api call php phpunit` runs the tests and exits with an error when one fails; it needs no trailing `sync` or `stdout`. It requires no PHPUnit configuration file, so a path in `--args` works without one. In GitHub Actions:
+
+```yaml
+- uses: dagger/dagger-for-github@v8.4.1
+  with:
+    version: v1.0.0-beta.31
+    verb: call
+    args: php phpunit stdout
+```
 
 ## Functions
 
@@ -57,23 +93,49 @@ These are not checks. They run on demand.
 | --- | --- |
 | `dagger api call php info` | Prints what the module detected and what each check will run |
 | `dagger api call php container terminal` | Opens a shell in the project container, with PHP, the extensions and the dependencies installed |
+| `dagger api call php phpunit --args=--filter,CalculatorTest stdout` | Runs PHPUnit with these arguments |
 | `dagger api call php cs-fixer-fix` | Fixes the code style, prints the diff and asks before writing it to the workspace |
+| `dagger api call php rector-fix` | Applies the Rector changes, prints the diff and asks before writing it to the workspace |
 | `dagger api call php coverage export --path=coverage` | Runs PHPUnit with coverage and exports the HTML report and `clover.xml`. Needs `pcov` or `xdebug` in `extensions` |
 | `dagger api call php phpstan-baseline export --path=phpstan-baseline.neon` | Generates a PHPStan baseline of the current errors |
 | `dagger api call php composer-audit stdout` | Runs `composer audit --locked` |
 
 `composer audit` is a function and not a check on purpose: Dagger caches a function result with no expiry, so a check would keep reporting the advisories of the day it first ran. Run it on a schedule that changes its inputs, or call it from your own pipeline.
 
-Checks take no arguments: the `phpunitArgs` and `phpstanArgs` settings pass extra arguments to PHPUnit and PHPStan. `coverage` also takes `--args` for a single run.
+Checks take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settings pass extra arguments to their tools. `phpunit` and `coverage` take `--args`. `phpstan-baseline`, `cs-fixer-fix` and `rector-fix` use the same configuration file as their check.
+
+`rector-fix` returns every file Rector writes in the project: when `rector.php` puts its cache inside the project with `withCache()`, the cache files come back as added paths. Keep the Rector cache outside the project, as its default `/tmp/rector_cached_files` does.
 
 ## What the module detects
 
 - **Project directory.** The `path` setting, relative to the workspace root. Empty: the directory of the nearest `composer.json` above the current directory, or the workspace root if there is none.
 - **PHP version.** The `version` setting. Otherwise `config.platform.php` of `composer.json`, then the lowest minor version, from 8.1 to 8.6, that `require.php` and the `php` requirement of every package in `composer.lock` allow (the lock counts only when `dependencies` is `LOCKED`). With no requirement at all, 8.5. When no version from 8.1 to 8.6 fits, every check fails and asks for the `version` setting.
-- **Extensions.** Every `ext-*` of `require` and `require-dev`, and of the packages in `composer.lock`, plus the `extensions` setting, installed with [mlocati/php-extension-installer](https://github.com/mlocati/docker-php-extension-installer). Extensions that every official image already has are not installed.
+- **Extensions.** Every `ext-*` of `require` and `require-dev`, and of the packages in `composer.lock`, plus the `extensions` setting, installed with [mlocati/php-extension-installer](https://github.com/mlocati/docker-php-extension-installer). Extensions compiled into every official image from 8.1 to 8.6 are not installed. `mbstring` is not one of them: `php:8.6-cli` lacks it.
 - **Image.** `php:<version>-cli`, unless the `base` setting gives another container. `git` and `unzip` are always installed, plus the `packages` setting.
 - **Excluded paths.** `vendor`, `.dagger`, `.git` and `node_modules` never enter the container, nor, when the project is read from the workspace, the files `.gitignore` excludes. The `exclude` setting adds more.
 - **Binaries.** Tools run from `config.bin-dir` of `composer.json`, `vendor/bin` by default.
+- **Configuration files.** Each check looks for its configuration file at the project root, in the order of the [checks table](#checks). A config setting such as `phpstanConfig` names another file and passes it to the tool (`--configuration`, `--config` or `--standard`). The module does not check that the file exists: the tool reports it.
+- **Required but not configured.** When `require` or `require-dev` lists `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes, unless the `tools` setting lists it.
+- **Composer plugins.** The install runs with `--no-scripts`, which skips the scripts of `composer.json` but not the plugins it allows. `phpstan/extension-installer`, for example, writes its configuration during the install.
+
+`info` on a library that configures PHPUnit, PHPStan and PHP-CS-Fixer:
+
+```
+project       /tests/fixtures/library
+php           8.2: lowest version allowed by require.php "^8.2"
+image         php:8.2-cli
+extensions    bcmath (composer.json or composer.lock), mbstring (composer.json or composer.lock)
+dependencies  locked (composer.lock)
+phpunit       phpunit.xml.dist (function, not a check)
+checks        detected from configuration files
+  composer-validate  composer.json
+  phpstan            phpstan.dist.neon
+  cs-fixer           .php-cs-fixer.dist.php
+  rector             not configured (no rector.php)
+  phpcs              not configured (no .phpcs.xml, phpcs.xml, .phpcs.xml.dist, phpcs.xml.dist)
+  mago-lint          not configured (no mago.toml, mago.yaml, mago.yml, mago.json, mago.dist.toml, mago.dist.yaml, mago.dist.yml, mago.dist.json)
+  ...
+```
 
 ## Settings
 
@@ -83,9 +145,12 @@ Settings go in `dagger.toml`, under `[modules.php.settings]`. The keys are the a
 [modules.php.settings]
 version = "8.4"
 extensions = ["pcov", "intl"]
-phpunitArgs = ["--testdox"]
+phpstanConfig = "phpstan.ci.neon"
+dependencies = '"HIGHEST"'
 composerAuth = "env://COMPOSER_AUTH"
 ```
+
+With v1.0.0-beta.31, the value of an enum setting such as `dependencies` must be a JSON string inside the TOML string: `'"HIGHEST"'`. A plain `"HIGHEST"`, which `dagger module settings php dependencies HIGHEST` writes, fails with `not valid JSON: 'HIGHEST'`.
 
 You can also set one from the command line:
 
@@ -102,13 +167,21 @@ dagger module settings php version 8.4
 | `packages` | list of strings | none | System packages to install |
 | `ini` | list of strings | none | php.ini directives, as `key=value`. `memory_limit=-1` is always set |
 | `environment` | list of strings | none | Environment variables, as `KEY=VALUE` |
-| `dependencies` | enum | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update` |
+| `dependencies` | enum | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable` |
+| `minimumStability` | string | the one of `composer.json` | `stable`, `RC`, `beta`, `alpha` or `dev`, set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
+| `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
-| `tools` | list of strings | every tool with a configuration file | Checks to run: `composer-validate`, `phpunit`, `phpstan`, `cs-fixer`. A listed check without its configuration file fails, a check not listed is skipped, an unknown name fails every check |
+| `tools` | list of strings | every tool with a configuration file | Checks to run: `composer-validate`, `phpstan`, `cs-fixer`, `rector`, `phpcs`, `mago-lint`, `mago-analyze`, `mago-format`. A listed check without its configuration file fails, a check not listed is skipped, an unknown name fails every check |
 | `exclude` | list of strings | none | Paths to leave out, on top of the defaults |
-| `phpunitArgs` | list of strings | none | Arguments added to every PHPUnit run, including `coverage` |
+| `phpstanConfig` | string | detected | PHPStan configuration file, relative to the project, passed as `--configuration` |
+| `csFixerConfig` | string | detected | PHP-CS-Fixer configuration file, passed as `--config` |
+| `rectorConfig` | string | detected | Rector configuration file, passed as `--config` |
+| `phpcsConfig` | string | detected | PHP_CodeSniffer ruleset, passed as `--standard` |
+| `magoConfig` | string | detected | Mago configuration file, passed as `--config` |
 | `phpstanArgs` | list of strings | none | Arguments added to every PHPStan run, including `phpstan-baseline` |
+| `rectorArgs` | list of strings | none | Arguments added to every Rector run, including `rector-fix` |
+| `phpcsArgs` | list of strings | none | Arguments added to every PHP_CodeSniffer run |
 
 `source` is not a setting: it lets a calling module pass the project as a directory (see [Use it from another module](#use-it-from-another-module)).
 
@@ -141,14 +214,67 @@ Dagger environments overlay settings. This runs the checks against the lowest ve
 
 ```toml
 [env.lowest.modules.php.settings]
-dependencies = "LOWEST"
+dependencies = '"LOWEST"'
 ```
 
 ```shell
 dagger check --env lowest
+dagger api call --env lowest php phpunit
 ```
 
-There is no built-in matrix setting. To test several PHP versions, install the module once per version, under different names, with a different `version` setting each.
+There is no built-in matrix setting: one environment is one row of the matrix. The recipe below follows a bundle that supports several Symfony versions. `phpstan.dist.neon` holds the common configuration, and `phpstan-6.4.dist.neon` and `phpstan-7.4.dist.neon` include it and add the errors to ignore on that version. `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version during `composer update`.
+
+```toml
+[env.sf64.modules.php.settings]
+version = "8.2"
+dependencies = '"HIGHEST"'
+globalPackages = ["symfony/flex"]
+environment = ["SYMFONY_REQUIRE=6.4.*"]
+phpstanConfig = "phpstan-6.4.dist.neon"
+
+[env.sf74.modules.php.settings]
+version = "8.4"
+dependencies = '"HIGHEST"'
+globalPackages = ["symfony/flex"]
+environment = ["SYMFONY_REQUIRE=7.4.*"]
+phpstanConfig = "phpstan-7.4.dist.neon"
+
+[env.sf80-dev.modules.php.settings]
+version = "8.4"
+dependencies = '"HIGHEST"'
+minimumStability = "dev"
+globalPackages = ["symfony/flex"]
+environment = ["SYMFONY_REQUIRE=8.0.*"]
+phpstanConfig = "phpstan-8.0.dist.neon"
+```
+
+`HIGHEST` runs `composer update --prefer-stable`, so the `dev` row still takes stable releases where they exist. The module itself knows nothing about Symfony: `globalPackages`, `environment` and `phpstanConfig` are generic settings, and the versions come from the environment you write.
+
+A GitHub Actions matrix runs one environment per job:
+
+```yaml
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [sf64, sf74, sf80-dev]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0-beta.31
+          verb: check
+          args: --env ${{ matrix.env }}
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0-beta.31
+          verb: call
+          args: --env ${{ matrix.env }} php phpunit stdout
+```
+
+To test several PHP versions without an environment, install the module once per version, under different names, with a different `version` setting each.
 
 ```shell
 dagger module install github.com/Neirda24/dagger-php-module/php@main --name php84
@@ -156,6 +282,19 @@ dagger module install github.com/Neirda24/dagger-php-module/php@main --name php8
 dagger module settings php84 version 8.4
 dagger module settings php85 version 8.5
 ```
+
+## Several projects in one repository
+
+The module checks one project per install. For a repository with several PHP projects, install it once per project, under different names, each with its own `path` setting.
+
+```shell
+dagger module install github.com/Neirda24/dagger-php-module/php@main --name api
+dagger module install github.com/Neirda24/dagger-php-module/php@main --name worker
+dagger module settings api path apps/api
+dagger module settings worker path apps/worker
+```
+
+`dagger check` then runs `api/phpstan`, `worker/phpstan` and the other checks of each project, and `dagger api call api phpunit` runs the tests of one of them.
 
 ## Use it from another module
 
@@ -176,10 +315,13 @@ $php = Php::php(ws: $ws, source: $dir);
 // Use the container...
 $php->container()->withExec(['php', '-v'])->sync();
 
+// ...run the tests...
+$php->phpunit(args: ['--testdox'])->sync();
+
 // ...or run a check.
-$check = Php::php(ws: $ws)->phpunit();
+$check = Php::php(ws: $ws)->phpstan();
 if (false === $check->pass()) {
-    throw new RuntimeException($check->error()?->message() ?? 'phpunit failed');
+    throw new RuntimeException($check->error()?->message() ?? 'phpstan failed');
 }
 ```
 
@@ -188,25 +330,30 @@ if (false === $check->pass()) {
 ## Performance
 
 - The module reads `composer.json` and `composer.lock` once, when it loads. Nothing else runs until a check or a function asks for a result.
-- Dependencies install from the manifests alone, before the sources are copied. Editing a source file keeps the `composer install` layer cached. A project with a `path` repository is the exception: Composer needs those directories, so the whole project goes in before the install.
+- Dependencies install from the manifests alone, before the sources are copied. Editing a source file keeps the `composer install` layer cached. A project with a `path` repository is the exception: Composer needs those directories, so the whole project goes in before the install. The `globalPackages` layer comes before the manifests, so editing them keeps it cached too.
 - The Composer cache is a Dagger cache volume, shared by every project. PHPStan has its own cache volume per project.
+- The Composer package of Mago downloads the `mago` binary (about 11 MB) the first time it runs. When a Mago check can run, the build runs `mago --version` after the install and before the sources, with an autoloader of the dependencies alone, so the three Mago checks share one download and editing a source file keeps it cached.
+- A check with no configuration file returns without running anything. It still starts the module's PHP process, which adds about 0.1 to 0.2 seconds next to the checks that run.
 - `dagger.lock` pins the digest of the images the module pulls. Refresh the digests with `dagger lock update`.
 
 ## Limitations
 
 - The official Debian-based `php` images are the default. Alpine images work through `base`, but are not tested.
-- The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts.
+- The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. Composer plugins still run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts.
 - A check with nothing to run passes. Use `info` and the `tools` setting to see and enforce what runs.
+- `dagger check` does not run the tests: call `phpunit`.
 - There is no matrix setting. See the section above.
 - `composer audit` is a function, not a check.
+- The Mago checks need network access the first time they run, to download the binary from GitHub.
 
 ## Development
 
-The repository tests itself. `dagger.toml` installs the `php` module on `tests/fixtures/library`, and the `tests` module (`.dagger/modules/tests`) calls it through its generated client against the projects in `tests/fixtures`.
+The repository tests itself. `dagger.toml` installs the `php` module on `tests/fixtures/library`, and the `tests` module (`.dagger/modules/tests`) calls it through its generated client against the projects in `tests/fixtures`. A `lowest` environment runs the module's checks with `LOWEST` dependencies.
 
 ```shell
 dagger check                            # the module's checks on the fixture, and the tests
 dagger check tests                      # only the tests
+dagger check --env lowest               # everything, with the lowest dependencies
 dagger api call php info
 dagger api call php container terminal
 ```

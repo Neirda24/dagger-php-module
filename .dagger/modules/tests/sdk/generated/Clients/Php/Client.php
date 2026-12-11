@@ -11,7 +11,7 @@ namespace Dagger\Clients\Php;
 final class Client
 {
     /**
-     * PHP toolchain: Composer, PHPUnit, PHPStan and PHP-CS-Fixer checks, configured from composer.json
+     * PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json
      */
     public static function php(
         \Dagger\Workspace $ws,
@@ -28,8 +28,16 @@ final class Client
         ?\Dagger\Secret $composerAuth = null,
         ?array $tools = [],
         ?array $exclude = [],
-        ?array $phpunitArgs = [],
         ?array $phpstanArgs = [],
+        ?array $rectorArgs = [],
+        ?array $phpcsArgs = [],
+        ?string $phpstanConfig = '',
+        ?string $csFixerConfig = '',
+        ?string $rectorConfig = '',
+        ?string $phpcsConfig = '',
+        ?string $magoConfig = '',
+        ?array $globalPackages = [],
+        ?string $minimumStability = '',
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);
@@ -74,11 +82,35 @@ final class Client
         if (null !== $exclude) {
         $innerQueryBuilder->setArgument('exclude', $exclude);
         }
-        if (null !== $phpunitArgs) {
-        $innerQueryBuilder->setArgument('phpunitArgs', $phpunitArgs);
-        }
         if (null !== $phpstanArgs) {
         $innerQueryBuilder->setArgument('phpstanArgs', $phpstanArgs);
+        }
+        if (null !== $rectorArgs) {
+        $innerQueryBuilder->setArgument('rectorArgs', $rectorArgs);
+        }
+        if (null !== $phpcsArgs) {
+        $innerQueryBuilder->setArgument('phpcsArgs', $phpcsArgs);
+        }
+        if (null !== $phpstanConfig) {
+        $innerQueryBuilder->setArgument('phpstanConfig', $phpstanConfig);
+        }
+        if (null !== $csFixerConfig) {
+        $innerQueryBuilder->setArgument('csFixerConfig', $csFixerConfig);
+        }
+        if (null !== $rectorConfig) {
+        $innerQueryBuilder->setArgument('rectorConfig', $rectorConfig);
+        }
+        if (null !== $phpcsConfig) {
+        $innerQueryBuilder->setArgument('phpcsConfig', $phpcsConfig);
+        }
+        if (null !== $magoConfig) {
+        $innerQueryBuilder->setArgument('magoConfig', $magoConfig);
+        }
+        if (null !== $globalPackages) {
+        $innerQueryBuilder->setArgument('globalPackages', $globalPackages);
+        }
+        if (null !== $minimumStability) {
+        $innerQueryBuilder->setArgument('minimumStability', $minimumStability);
         }
         return new \Dagger\Clients\Php\Php($__client, (new \Dagger\GraphQl\QueryBuilderChain())->chain($innerQueryBuilder));
     }
