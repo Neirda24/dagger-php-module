@@ -8,6 +8,7 @@ use Dagger\Attribute\Check;
 use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
 use Dagger\Attribute\Doc;
+use Dagger\CacheVolume;
 use Dagger\Changeset;
 use Dagger\Check as CheckResult;
 use Dagger\Clients\Php\Client as PhpModule;
@@ -20,11 +21,13 @@ use Throwable;
 
 use function Dagger\core;
 use function array_merge;
+use function bin2hex;
 use function implode;
 use function in_array;
 use function is_string;
 use function json_decode;
 use function json_encode;
+use function random_bytes;
 use function str_contains;
 use function str_starts_with;
 use function version_compare;
@@ -391,6 +394,32 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('HIGHEST, and LOCKED without composer.lock, install a release published since the last load, with no change in the project')]
+    public function resolvesAtEachLoad(): void
+    {
+        $releases = core()->cacheVolume('dagger-php-tests-releases');
+        $source = self::project([
+            'name' => 'acme/app',
+            'repositories' => [['type' => 'path', 'url' => '/releases/lib', 'options' => ['symlink' => false]]],
+            'require' => ['acme/lib' => '^1.0'],
+        ]);
+        // A cache volume is not part of any cache key, as a package registry is not.
+        $base = core()->container()->from('php:8.4-cli')->withMountedCache('/releases', $releases);
+
+        self::publish($releases, '1.0.0');
+        $first = PhpModule::php(ws: $this->ws, source: $source, base: $base, dependencies: 'HIGHEST');
+        self::assertInstalled($first, 'acme/lib', '1.0.0', 'HIGHEST');
+
+        self::publish($releases, '1.1.0');
+        $second = PhpModule::php(ws: $this->ws, source: $source, base: $base, dependencies: 'HIGHEST', phpstanArgs: ['--memory-limit=1G']);
+        self::assertInstalled($second, 'acme/lib', '1.1.0', 'HIGHEST after a release');
+
+        self::publish($releases, '1.2.0');
+        $unlocked = PhpModule::php(ws: $this->ws, source: $source, base: $base);
+        self::assertInstalled($unlocked, 'acme/lib', '1.2.0', 'LOCKED without composer.lock after a release');
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('Building the container runs nothing: only a result asked for runs the commands')]
     public function buildIsLazy(): void
     {
@@ -482,6 +511,24 @@ final class Tests
     private static function changedPaths(Changeset $changes): array
     {
         return array_merge($changes->addedPaths(), $changes->modifiedPaths(), $changes->removedPaths());
+    }
+
+    private static function publish(CacheVolume $releases, string $version): void
+    {
+        core()->container()->from('alpine:3')
+            ->withMountedCache('/releases', $releases)
+            ->withEnvVariable('DAGGER_PHP_TESTS_RUN', bin2hex(random_bytes(8)))
+            ->withNewFile('/composer.json', json_encode(['name' => 'acme/lib', 'version' => $version]) ?: '{}')
+            ->withExec(['sh', '-c', 'mkdir -p /releases/lib && cp /composer.json /releases/lib/composer.json'])
+            ->sync();
+    }
+
+    private static function assertInstalled(Php $php, string $package, string $expected, string $name): void
+    {
+        $installed = self::installedVersion($php, $package);
+        if ($expected !== $installed) {
+            throw new RuntimeException("{$name} should install {$package} {$expected}, it installed {$installed}");
+        }
     }
 
     private static function installedVersion(Php $php, string $package): string

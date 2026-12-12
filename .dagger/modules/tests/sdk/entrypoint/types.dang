@@ -105,6 +105,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("resolvesAtEachLoad", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("HIGHEST, and LOCKED without composer.lock, install a release published since the last load, with no change in the project")
+            .withCheck
+        )
+        .withFunction(
           function("buildIsLazy", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("Building the container runs nothing: only a result asked for runs the commands")
             .withCheck

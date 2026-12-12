@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `globalPackages` installs Composer packages globally, with their plugins allowed, before the project install. `minimumStability` sets `minimum-stability` for `LOWEST` and `HIGHEST`; `HIGHEST` runs `composer update --prefer-stable`, and `composer-validate` skips the lock check in both modes.
 - `info` names a tool that `composer.json` requires but no configuration file enables, and so does the failure of a check that the `tools` setting lists.
 - Dependencies install from the manifests before the sources are copied, with a Composer cache volume and a PHPStan cache volume per project. The two Mago checks and the Mago generator share one download of the `mago` binary.
+- With `HIGHEST`, or with `LOCKED` and no `composer.lock`, the module asks Composer at every run which versions it would install, so a release published since the last run reaches the checks. The same answer keeps the install and the checks cached.
 - A `tests` module and fixtures in `tests/fixtures`, run with `dagger check`, and a `lowest` environment run in CI with `dagger check --env lowest`.
 
 ### Changed

@@ -28,9 +28,11 @@ use function array_merge;
 use function array_pad;
 use function array_unique;
 use function array_values;
+use function bin2hex;
 use function dirname;
 use function escapeshellarg;
 use function explode;
+use function hash;
 use function implode;
 use function in_array;
 use function is_array;
@@ -39,6 +41,7 @@ use function json_decode;
 use function ltrim;
 use function md5;
 use function preg_split;
+use function random_bytes;
 use function rtrim;
 use function sort;
 use function str_contains;
@@ -60,6 +63,7 @@ final class Php
     private const WORKDIR = '/app';
     private const INI_DIR = '/etc/dagger-php';
     private const COMPOSER_HOME = '/composer';
+    private const RESOLUTION_VARIABLE = 'DAGGER_PHP_RESOLUTION';
     private const TOOLS = ['composer-validate', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
     private const STABILITIES = ['stable', 'RC', 'beta', 'alpha', 'dev'];
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
@@ -625,7 +629,11 @@ final class Php
             $env = $env->withExec(['composer', 'config', 'minimum-stability', $minimumStability]);
         }
 
-        $env = $env->withExec([...$this->installCommand(), '--no-scripts', '--no-autoloader', '--no-progress', ...$installFlags]);
+        $install = [...$this->installCommand(), '--no-scripts', '--no-autoloader', '--no-progress', ...$installFlags];
+        $resolution = $this->resolve($env, $installFlags);
+        $env = null === $resolution
+            ? $env->withExec($install)
+            : $env->withEnvVariable(self::RESOLUTION_VARIABLE, $resolution)->withExec($install)->withoutEnvVariable(self::RESOLUTION_VARIABLE);
 
         if (true === $this->usesMago()) {
             // The mago package downloads its binary on its first run: once here, before the sources, for the three checks.
@@ -635,6 +643,33 @@ final class Php
         return $env
             ->withDirectory(self::WORKDIR, $sources)
             ->withExec(['composer', 'dump-autoload', '--optimize']);
+    }
+
+    /**
+     * Hash of the versions Composer picks now, so that a new release changes the install's cache key.
+     *
+     * @param list<string> $installFlags
+     */
+    private function resolve(Container $env, array $installFlags): ?string
+    {
+        // LOWEST picks the same versions at every run, and LOCKED with composer.lock takes them from it.
+        if (Dependencies::Lowest === $this->dependencies || (Dependencies::Locked === $this->dependencies && true === $this->hasComposerLock)) {
+            return null;
+        }
+
+        $update = Dependencies::Highest === $this->dependencies ? ['composer', 'update', '--prefer-stable'] : ['composer', 'update'];
+        try {
+            $lock = $env
+                ->withEnvVariable('DAGGER_PHP_RESOLVED_AT', bin2hex(random_bytes(8)))
+                ->withExec([...$update, '--no-install', '--no-scripts', '--no-progress', ...$installFlags])
+                ->file(self::WORKDIR . '/composer.lock')
+                ->contents();
+        } catch (Throwable) {
+            // The install then fails with Composer's own message.
+            return null;
+        }
+
+        return hash('sha256', $lock);
     }
 
     private function usesMago(): bool
