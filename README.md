@@ -393,6 +393,8 @@ if (false === $check->pass()) {
 - `composer audit` is a function, not a check.
 - The Mago checks and generator need network access the first time they run, to download the binary from GitHub.
 
+What the module waits for upstream, and how it uses each feature once it ships, is in [docs/architecture.md](docs/architecture.md).
+
 ## Development
 
 The repository tests itself. `dagger.toml` installs the `php` module on `tests/fixtures/library`, and the `tests` module (`.dagger/modules/tests`) calls it through its generated client against the projects in `tests/fixtures`. A `lowest` environment runs the module's checks with `LOWEST` dependencies.
