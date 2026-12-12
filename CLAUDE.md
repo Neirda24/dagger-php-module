@@ -2,7 +2,7 @@
 
 ## Overview
 
-A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks and generators, and PHPUnit as a function. PHP-CS-Fixer, Rector and `mago format` are generators. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0-beta.31 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.5.0. User documentation is in `README.md`. The target architecture, and what waits on upstream, is in `docs/architecture.md`: update it when an upstream feature lands or a plan changes.
+A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks and generators, and PHPUnit as a function. PHP-CS-Fixer, Rector and `mago format` are generators. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0-beta.32 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.5.0. User documentation is in `README.md`. The target architecture, and what waits on upstream, is in `docs/architecture.md`: update it when an upstream feature lands or a plan changes.
 
 ## Layout
 

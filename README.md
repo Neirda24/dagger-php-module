@@ -4,10 +4,10 @@ The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSn
 
 ## Requirements
 
-The module runs on the Dagger CLI v1.0.0-beta.31, the version its CI uses. Dagger 1.0 is in beta: the `latest` install channel still serves 0.21.x, which cannot load this module.
+The module runs on the Dagger CLI v1.0.0-beta.32, the version its CI uses. Dagger 1.0 is in beta: the `latest` install channel still serves 0.21.x, which cannot load this module.
 
 ```shell
-curl -fsSL https://dl.dagger.io/dagger/install.sh | DAGGER_VERSION=v1.0.0-beta.31 sh
+curl -fsSL https://dl.dagger.io/dagger/install.sh | DAGGER_VERSION=v1.0.0-beta.32 sh
 ```
 
 ## Add it to your workspace
@@ -125,7 +125,7 @@ dagger api call php phpunit --args=--filter,CalculatorTest stdout
 ```yaml
 - uses: dagger/dagger-for-github@v8.4.1
   with:
-    version: v1.0.0-beta.31
+    version: v1.0.0-beta.32
     verb: call
     args: php phpunit stdout
 ```
@@ -314,7 +314,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dagger/dagger-for-github@v8.4.1
         with:
-          version: v1.0.0-beta.31
+          version: v1.0.0-beta.32
           verb: check
           args: --env ${{ matrix.env }}
       - run: dagger api call --env ${{ matrix.env }} php phpunit stdout

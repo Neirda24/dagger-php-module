@@ -14,7 +14,9 @@ One module, `php`, exposes one object, `Php`. Its constructor reads the project'
 
 Another module calls it through its generated client, `Dagger\Clients\Php\Client::php(ws: ...)`, and reaches the core API through `Dagger\core()`. A matrix is a set of environments (`[env.<name>]` in `dagger.toml`), one per row, or one install of the module per project.
 
-The module runs on the Dagger CLI v1.0.0-beta.31, locally and in CI, with `github.com/dagger/php-sdk` v1.5.0. The PHP library a module installs, `dagger/dagger` 1.0.0-beta.32 on Packagist, is built from php-sdk v1.4.1.
+The module runs on the Dagger CLI v1.0.0-beta.32, locally and in CI, with `github.com/dagger/php-sdk` v1.5.0, which targets that version. The PHP library a module installs, `dagger/dagger` 1.0.0-beta.32 on Packagist, is built from php-sdk v1.4.1.
+
+`dependencies` is a string setting, read in any case. An enum setting takes `'"LOWEST"'` in `dagger.toml` on v1.0.0-beta.31 and `"LOWEST"` on v1.0.0-beta.32, so a string keeps one form for both. It can become an enum without changing any `dagger.toml`, since v1.0.0-beta.32 reads member names in any case; `dagger module settings` would then list its values.
 
 ## Waiting on upstream
 
@@ -45,7 +47,7 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 
 ### Collections
 
-- Where: nothing upstream. The PHP SDK has no collection attributes, and no issue in dagger/php-sdk or dagger/dagger asks for them; dagger/dagger#14449 brought collections to the Go, Python, TypeScript and Dang SDKs only. The SDK needs `#[Collection]`, `#[Keys]`, `#[Get]` and `#[Delta]`, the names the Java and TypeScript SDKs use.
+- Where: branch `feat/collections`. It adds `#[Collection]`, `#[Keys]`, `#[Get]` and `#[Delta]`, the names the Java and TypeScript SDKs use, and lets a check require its enclosing collection. Upstream has nothing: no issue in dagger/php-sdk or dagger/dagger asks for them, and dagger/dagger#14449 brought collections to the Go, Python, TypeScript and Dang SDKs only. On v1.0.0-beta.32, a collection's selection flags work only for a module installed in `dagger.toml`, not with `-m`.
 - Today: environments express the rows that differ in settings, and one install per project or per PHP version expresses the rest.
 - Once upstream:
   - `versions`: a collection keyed by a new `versions` setting, empty by default so that `dagger check` keeps its cost. Its item, `Version`, carries the same checks as `Php`, plus `phpunit` and `container`. `dagger check --php-version=8.4` runs one version, `dagger call --php-version=8.4 phpunit` tests on it, and a CI matrix gets one job per key. It replaces the install-per-version recipe.
@@ -57,9 +59,3 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
   - New settings are additive, with empty defaults.
   - Detection and build move out of the `Php` constructor into a plain class, so that an item reuses them.
 - Upstream risks: dagger/dagger#15044, where a filtered selection under a function that takes a `Workspace`, as `Php` does, never hits the cache across sessions; and dagger/dagger#15269, which may remove custom functions from collections, so the logic stays on the items.
-
-### Engine v1.0.0-beta.32
-
-- Where: released; php-sdk v1.5.0 targets it.
-- Today: the CLI is v1.0.0-beta.31. `dependencies` is a string setting, because an enum setting takes `'"LOWEST"'` in `dagger.toml` on v1.0.0-beta.31 and `"LOWEST"` on v1.0.0-beta.32.
-- Once moved: the local CLI and CI move together. `dependencies` can become an enum again without changing any `dagger.toml`, since v1.0.0-beta.32 reads member names in any case.
