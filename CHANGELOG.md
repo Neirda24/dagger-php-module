@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The module targets Dagger 1.0, tested with the CLI v1.0.0-beta.31, and `github.com/dagger/php-sdk` v1.5.0.
+- The module targets Dagger 1.0, tested with the CLI v1.0.0-beta.32, and `github.com/dagger/php-sdk` v1.5.0.
 - Settings go in `dagger.toml` and are the arguments of the module constructor.
 - The license is Apache-2.0.
 
