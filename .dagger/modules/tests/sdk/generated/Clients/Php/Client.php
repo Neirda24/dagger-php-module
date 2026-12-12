@@ -11,7 +11,7 @@ namespace Dagger\Clients\Php;
 final class Client
 {
     /**
-     * PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json
+     * PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json
      */
     public static function php(
         \Dagger\Workspace $ws,

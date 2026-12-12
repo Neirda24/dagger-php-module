@@ -3,7 +3,7 @@
 type ModuleTypes {
   pub all: [TypeDef!]! {
     [
-      typeDef.withObject("Php", description: "PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json")
+      typeDef.withObject("Php", description: "PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json")
         .withField("phpVersion", typeDef.withKind(TypeDefKind.STRING_KIND), description: "PHP minor version the project runs on")
         .withFunction(
           function("info", typeDef.withKind(TypeDefKind.STRING_KIND))
@@ -24,16 +24,6 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
-          function("csFixer", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file")
-            .withCheck
-        )
-        .withFunction(
-          function("rector", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Check the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting")
-            .withCheck
-        )
-        .withFunction(
           function("phpcs", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("Check the coding standard with PHP_CodeSniffer, when .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist exists or the phpcsConfig setting names a file. Arguments come from the phpcsArgs setting")
             .withCheck
@@ -49,17 +39,19 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
-          function("magoFormat", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Check the formatting with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one")
-            .withCheck
+          function("csFixer", typeDef.withObject("Changeset"))
+            .withDescription("Fix the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file")
+            .withGenerator
         )
         .withFunction(
-          function("csFixerFix", typeDef.withObject("Changeset"))
-            .withDescription("Fix the code style with PHP-CS-Fixer, as changes to apply to the workspace")
+          function("rector", typeDef.withObject("Changeset"))
+            .withDescription("Refactor the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting")
+            .withGenerator
         )
         .withFunction(
-          function("rectorFix", typeDef.withObject("Changeset"))
-            .withDescription("Refactor the code with Rector, as changes to apply to the workspace")
+          function("magoFormat", typeDef.withObject("Changeset"))
+            .withDescription("Format the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one")
+            .withGenerator
         )
         .withFunction(
           function("phpunit", typeDef.withObject("Container"))
@@ -94,7 +86,7 @@ type ModuleTypes {
             .withArg("dependencies", typeDef.withKind(TypeDefKind.STRING_KIND), description: "How Composer installs the dependencies, in any case: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable", defaultValue: ("\"LOCKED\"" :: Dagger.JSON!))
             .withArg("installFlags", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Extra flags for composer install or composer update", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("composerAuth", typeDef.withOptional(true).withObject("Secret"), description: "Value of COMPOSER_AUTH, for private packages")
-            .withArg("tools", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Checks to run: composer-validate, phpstan, cs-fixer, rector, phpcs, mago-lint, mago-analyze, mago-format. Empty: every check whose configuration file is found. A listed check without its configuration fails", defaultValue: ("[]" :: Dagger.JSON!))
+            .withArg("tools", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Checks and generators to run: composer-validate, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("exclude", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("phpstanArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Arguments added to every PHPStan run", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("rectorArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Arguments added to every Rector run", defaultValue: ("[]" :: Dagger.JSON!))

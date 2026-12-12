@@ -8,6 +8,7 @@ use Dagger\Attribute\Check;
 use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
 use Dagger\Attribute\Doc;
+use Dagger\Changeset;
 use Dagger\Check as CheckResult;
 use Dagger\Clients\Php\Client as PhpModule;
 use Dagger\Clients\Php\Php;
@@ -103,14 +104,14 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Every check passes on a library that configures every tool, and its tests pass, called from another module')]
+    #[Doc('On a library called from another module, composer-validate and phpstan pass, cs-fixer changes nothing and the tests pass')]
     public function libraryPasses(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['composer-validate', 'phpstan', 'cs-fixer']);
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
         self::assertPasses($php->phpstan(), 'phpstan');
-        self::assertPasses($php->csFixer(), 'cs-fixer');
+        self::assertNoChanges($php->csFixer(), 'cs-fixer');
         $php->phpunit()->sync();
     }
 
@@ -137,66 +138,63 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Rector, PHP_CodeSniffer and Mago pass on clean code, and rector-fix changes nothing')]
+    #[Doc('On clean code, PHP_CodeSniffer and Mago pass and the rector and mago-format generators change nothing')]
     public function qualityPasses(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('quality'));
 
-        self::assertPasses($php->rector(), 'rector');
         self::assertPasses($php->phpcs(), 'phpcs');
         self::assertPasses($php->magoLint(), 'mago-lint');
         self::assertPasses($php->magoAnalyze(), 'mago-analyze');
-        self::assertPasses($php->magoFormat(), 'mago-format');
-
-        $changes = $php->rectorFix();
-        $paths = array_merge($changes->addedPaths(), $changes->modifiedPaths(), $changes->removedPaths());
-        if ([] !== $paths) {
-            throw new RuntimeException('rector-fix should change nothing, it changed: ' . implode(', ', $paths));
-        }
+        self::assertNoChanges($php->rector(), 'rector');
+        self::assertNoChanges($php->magoFormat(), 'mago-format');
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A violation fails the rector, phpcs and Mago checks, and rector-fix fixes the Rector one')]
+    #[Doc('A violation fails the phpcs and Mago checks, and each generator changes the files it fixes')]
     public function qualityViolationsFail(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'));
 
-        self::assertFails($php->rector(), 'src/DeadCode.php', 'rector');
         self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs');
         self::assertFails($php->magoLint(), 'no-empty', 'mago-lint');
         self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze');
-        self::assertFails($php->magoFormat(), 'need formatting', 'mago-format');
+        self::assertChanges($php->csFixer(), 'cs-fixer');
+        self::assertChanges($php->magoFormat(), 'mago-format');
 
-        $modified = $php->rectorFix()->modifiedPaths();
+        $modified = $php->rector()->modifiedPaths();
         if (['src/DeadCode.php'] !== $modified) {
-            throw new RuntimeException('rector-fix should modify src/DeadCode.php only, it modified: ' . implode(', ', $modified));
+            throw new RuntimeException('rector should modify src/DeadCode.php only, it modified: ' . implode(', ', $modified));
         }
     }
 
     #[DaggerFunction, Check]
-    #[Doc('rector.dist.php enables the rector check when rector.php is missing')]
+    #[Doc('rector.dist.php enables the rector generator when rector.php is missing')]
     public function detectsRectorDistConfig(): void
     {
         $failing = $this->fixture('failing');
         $source = $failing->withoutFile('rector.php')->withFile('rector.dist.php', $failing->file('rector.php'));
 
-        self::assertFails(PhpModule::php(ws: $this->ws, source: $source)->rector(), 'src/DeadCode.php', 'rector with rector.dist.php');
+        $modified = PhpModule::php(ws: $this->ws, source: $source)->rector()->modifiedPaths();
+        if (['src/DeadCode.php'] !== $modified) {
+            throw new RuntimeException('rector with rector.dist.php should modify src/DeadCode.php, it modified: ' . implode(', ', $modified));
+        }
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A tool without configuration file is skipped')]
+    #[Doc('A tool without configuration file is skipped: its check passes and its generator changes nothing')]
     public function skipsUnconfiguredTools(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'));
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
         self::assertPasses($php->phpstan(), 'phpstan');
-        self::assertPasses($php->csFixer(), 'cs-fixer');
-        self::assertPasses($php->rector(), 'rector');
         self::assertPasses($php->phpcs(), 'phpcs');
         self::assertPasses($php->magoLint(), 'mago-lint');
         self::assertPasses($php->magoAnalyze(), 'mago-analyze');
-        self::assertPasses($php->magoFormat(), 'mago-format');
+        self::assertNoChanges($php->csFixer(), 'cs-fixer');
+        self::assertNoChanges($php->rector(), 'rector');
+        self::assertNoChanges($php->magoFormat(), 'mago-format');
     }
 
     #[DaggerFunction, Check]
@@ -227,17 +225,20 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A check listed in the tools setting fails when its configuration file is missing, an unknown name fails')]
+    #[Doc('A check or generator listed in the tools setting fails when its configuration file is missing, one left out does nothing, an unknown name fails')]
     public function toolsSettingIsStrict(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan']);
-
         self::assertFails($php->phpstan(), 'phpstan needs', 'phpstan');
-        self::assertPasses($php->csFixer(), 'cs-fixer');
+
+        $phpcs = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), tools: ['phpcs']);
+        self::assertNoChanges($phpcs->csFixer(), 'cs-fixer left out of tools');
+        self::assertNoChanges($phpcs->rector(), 'rector left out of tools');
+        self::assertNoChanges($phpcs->magoFormat(), 'mago-format left out of tools');
 
         $rector = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['rector', 'mago-format']);
-        self::assertFails($rector->rector(), 'rector needs rector.php', 'rector');
-        self::assertFails($rector->magoFormat(), 'mago-format needs mago.toml', 'mago-format');
+        self::assertGeneratorFails($rector->rector(), 'rector needs rector.php', 'rector');
+        self::assertGeneratorFails($rector->magoFormat(), 'mago-format needs mago.toml', 'mago-format');
         self::assertPasses($rector->magoLint(), 'mago-lint');
 
         $typo = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['php-stan']);
@@ -279,12 +280,12 @@ final class Tests
             ->withFile('mago-ci.toml', $failing->file('mago.toml'));
         $php = PhpModule::php(ws: $this->ws, source: $source, rectorConfig: 'rector-ci.php', phpcsConfig: 'phpcs-ci.xml', magoConfig: 'mago-ci.toml');
 
-        self::assertFails($php->rector(), 'src/DeadCode.php', 'rector with rectorConfig');
+        self::assertChanges($php->rector(), 'rector with rectorConfig');
         self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs with phpcsConfig');
         self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze with magoConfig');
 
         $csFixer = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), csFixerConfig: 'missing-cs.php');
-        self::assertFails($csFixer->csFixer(), 'missing-cs.php', 'cs-fixer with a missing csFixerConfig');
+        self::assertGeneratorFails($csFixer->csFixer(), 'missing-cs.php', 'cs-fixer with a missing csFixerConfig');
     }
 
     #[DaggerFunction, Check]
@@ -441,6 +442,46 @@ final class Tests
         if (false === str_contains($failure, $expected)) {
             throw new RuntimeException("{$name} should fail with \"{$expected}\", it failed with: {$failure}");
         }
+    }
+
+    private static function assertNoChanges(Changeset $changes, string $name): void
+    {
+        $paths = self::changedPaths($changes);
+        if ([] !== $paths) {
+            throw new RuntimeException("{$name} should change nothing, it changed: " . implode(', ', $paths));
+        }
+    }
+
+    private static function assertChanges(Changeset $changes, string $name): void
+    {
+        if ([] === self::changedPaths($changes)) {
+            throw new RuntimeException("{$name} should change a file, it changed nothing");
+        }
+    }
+
+    private static function assertGeneratorFails(Changeset $changes, string $expected, string $name): void
+    {
+        try {
+            $changes->isEmpty();
+        } catch (QueryError $error) {
+            $extensions = $error->getErrorDetails()['extensions'] ?? [];
+            $failure = implode("\n", [$error->getMessage(), (string) ($extensions['stdout'] ?? ''), (string) ($extensions['stderr'] ?? '')]);
+            if (false === str_contains($failure, $expected)) {
+                throw new RuntimeException("{$name} should fail with \"{$expected}\", it failed with: {$failure}");
+            }
+
+            return;
+        }
+
+        throw new RuntimeException("{$name} should fail, it succeeded");
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function changedPaths(Changeset $changes): array
+    {
+        return array_merge($changes->addedPaths(), $changes->modifiedPaths(), $changes->removedPaths());
     }
 
     private static function installedVersion(Php $php, string $package): string

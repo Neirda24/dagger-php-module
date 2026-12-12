@@ -8,6 +8,7 @@ use Dagger\Attribute\Check;
 use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
 use Dagger\Attribute\Doc;
+use Dagger\Attribute\Generate;
 use Dagger\Attribute\ListOfType;
 use Dagger\Changeset;
 use Dagger\Container;
@@ -51,7 +52,7 @@ use function trim;
 use function Dagger\core;
 
 #[DaggerObject]
-#[Doc('PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json')]
+#[Doc('PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json')]
 final class Php
 {
     private const COMPOSER_IMAGE = 'composer:2';
@@ -206,7 +207,7 @@ final class Php
         #[Doc('Value of COMPOSER_AUTH, for private packages')]
         ?Secret $composerAuth = null,
         #[ListOfType('string')]
-        #[Doc('Checks to run: composer-validate, phpstan, cs-fixer, rector, phpcs, mago-lint, mago-analyze, mago-format. Empty: every check whose configuration file is found. A listed check without its configuration fails')]
+        #[Doc('Checks and generators to run: composer-validate, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails')]
         array $tools = [],
         #[ListOfType('string')]
         #[Doc('Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules')]
@@ -297,11 +298,12 @@ final class Php
             "checks        {$tools}",
             '  composer-validate  ' . (true === $this->hasComposerJson ? 'composer.json' : 'no composer.json'),
             '  phpstan            ' . $this->found('phpstan', $this->phpstanConfig, self::PHPSTAN_CONFIGS, 'phpstanConfig'),
-            '  cs-fixer           ' . $this->found('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS, 'csFixerConfig'),
-            '  rector             ' . $this->found('rector', $this->rectorConfig, self::RECTOR_CONFIGS, 'rectorConfig'),
             '  phpcs              ' . $this->found('phpcs', $this->phpcsConfig, self::PHPCS_CONFIGS, 'phpcsConfig'),
             '  mago-lint          ' . $this->found('mago-lint', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
             '  mago-analyze       ' . $this->found('mago-analyze', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
+            'generators    applied by dagger generate, reported by dagger check as <name>/stale',
+            '  cs-fixer           ' . $this->found('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS, 'csFixerConfig'),
+            '  rector             ' . $this->found('rector', $this->rectorConfig, self::RECTOR_CONFIGS, 'rectorConfig'),
             '  mago-format        ' . $this->found('mago-format', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
         ]) . "\n";
     }
@@ -343,28 +345,6 @@ final class Php
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file')]
-    public function csFixer(): void
-    {
-        if (false === $this->shouldRun('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS)) {
-            return;
-        }
-
-        $this->csFixerRun(['--dry-run', '--diff'])->sync();
-    }
-
-    #[DaggerFunction, Check]
-    #[Doc('Check the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting')]
-    public function rector(): void
-    {
-        if (false === $this->shouldRun('rector', $this->rectorConfig, self::RECTOR_CONFIGS)) {
-            return;
-        }
-
-        $this->rectorRun(['--dry-run'])->sync();
-    }
-
-    #[DaggerFunction, Check]
     #[Doc('Check the coding standard with PHP_CodeSniffer, when .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist exists or the phpcsConfig setting names a file. Arguments come from the phpcsArgs setting')]
     public function phpcs(): void
     {
@@ -403,33 +383,37 @@ final class Php
         $this->magoRun(['analyze'])->sync();
     }
 
-    #[DaggerFunction, Check]
-    #[Doc('Check the formatting with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one')]
-    public function magoFormat(): void
+    #[DaggerFunction, Generate]
+    #[Doc('Fix the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file')]
+    public function csFixer(): Changeset
     {
-        if (false === $this->shouldRun('mago-format', $this->magoConfig, self::MAGO_CONFIGS)) {
-            return;
+        if (false === $this->shouldRun('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS)) {
+            return self::noChanges();
         }
 
-        $this->magoRun(['format', '--check'])->sync();
+        return $this->changes($this->csFixerRun());
     }
 
-    #[DaggerFunction]
-    #[Doc('Fix the code style with PHP-CS-Fixer, as changes to apply to the workspace')]
-    public function csFixerFix(): Changeset
+    #[DaggerFunction, Generate]
+    #[Doc('Refactor the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting')]
+    public function rector(): Changeset
     {
-        $this->requireConfig('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS);
+        if (false === $this->shouldRun('rector', $this->rectorConfig, self::RECTOR_CONFIGS)) {
+            return self::noChanges();
+        }
 
-        return $this->changes($this->csFixerRun([]));
+        return $this->changes($this->rectorRun());
     }
 
-    #[DaggerFunction]
-    #[Doc('Refactor the code with Rector, as changes to apply to the workspace')]
-    public function rectorFix(): Changeset
+    #[DaggerFunction, Generate]
+    #[Doc('Format the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one')]
+    public function magoFormat(): Changeset
     {
-        $this->requireConfig('rector', $this->rectorConfig, self::RECTOR_CONFIGS);
+        if (false === $this->shouldRun('mago-format', $this->magoConfig, self::MAGO_CONFIGS)) {
+            return self::noChanges();
+        }
 
-        return $this->changes($this->rectorRun([]));
+        return $this->changes($this->magoRun(['format']));
     }
 
     /**
@@ -690,30 +674,24 @@ final class Php
         );
     }
 
-    /**
-     * @param list<string> $args
-     */
-    private function csFixerRun(array $args): Container
+    private function csFixerRun(): Container
     {
         $config = true === $this->fromSetting('csFixerConfig') ? ["--config={$this->csFixerConfig}"] : [];
 
         return $this->tool(
             "{$this->binDir}/php-cs-fixer",
-            ['fix', '--show-progress=none', '--using-cache=no', ...$config, ...$args],
+            ['fix', '--show-progress=none', '--using-cache=no', ...$config],
             "{$this->csFixerConfig} exists but {$this->binDir}/php-cs-fixer does not: require friendsofphp/php-cs-fixer in require-dev.",
         );
     }
 
-    /**
-     * @param list<string> $flags
-     */
-    private function rectorRun(array $flags): Container
+    private function rectorRun(): Container
     {
         $config = true === $this->fromSetting('rectorConfig') ? ["--config={$this->rectorConfig}"] : [];
 
         return $this->tool(
             "{$this->binDir}/rector",
-            ['process', ...$flags, '--no-progress-bar', ...$config, ...$this->rectorArgs],
+            ['process', '--no-progress-bar', ...$config, ...$this->rectorArgs],
             "{$this->rectorConfig} exists but {$this->binDir}/rector does not: require rector/rector in require-dev.",
         );
     }
@@ -876,31 +854,34 @@ final class Php
     // The fixed project against the installed one, relative to the directory where the CLI applies it.
     private function changes(Container $fixed): Changeset
     {
-        $prefix = $this->changesPrefix();
         $after = $fixed->directory(self::WORKDIR)->filter(exclude: [$this->vendorDir]);
         $before = $this->env->directory(self::WORKDIR)->filter(exclude: [$this->vendorDir]);
-        if ('' === $prefix) {
-            return $after->changes($before);
-        }
-
-        return core()->directory()->withDirectory($prefix, $after)
-            ->changes(core()->directory()->withDirectory($prefix, $before));
-    }
-
-    // Path of the project from the directory where the CLI applies a returned Changeset.
-    private function changesPrefix(): string
-    {
         if ('' === $this->root) {
-            return '';
+            return $after->changes($before);
         }
 
         $root = rtrim($this->root, '/') . '/';
         $cwd = rtrim($this->cwd, '/') . '/';
-        if (false === str_starts_with($root, $cwd)) {
-            throw new RuntimeException("The project is in {$this->root}: run this function from that directory or one of its parents.");
+        if (true === str_starts_with($root, $cwd)) {
+            $prefix = rtrim(substr($root, strlen($cwd)), '/');
+
+            return '' === $prefix
+                ? $after->changes($before)
+                : core()->directory()->withDirectory($prefix, $after)->changes(core()->directory()->withDirectory($prefix, $before));
         }
 
-        return rtrim(substr($root, strlen($cwd)), '/');
+        // A Changeset holds no path above the directory it applies from: below the project root, it covers that subdirectory only.
+        $below = true === str_starts_with($cwd, $root) ? rtrim(substr($cwd, strlen($root)), '/') : '';
+        if ('' === $below || false === $before->exists($below)) {
+            return self::noChanges();
+        }
+
+        return $after->directory($below)->changes($before->directory($below));
+    }
+
+    private static function noChanges(): Changeset
+    {
+        return core()->directory()->changes(core()->directory());
     }
 
     private function where(): string
