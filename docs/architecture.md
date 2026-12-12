@@ -4,7 +4,7 @@ This page describes the module as it is, then what changes when a feature it wai
 
 ## Today
 
-One module, `php`, exposes one object, `Php`. Its constructor reads the project's `composer.json` and the module settings, then builds the container: the PHP image, extensions, system packages, Composer, ini and environment, global Composer packages, the manifests, `composer install` or `composer update`, then the sources and the optimized autoloader. Each step is a layer, so a change to the sources reruns only the last two.
+One module, `php`, exposes one object, `Php`. Its constructor reads the project's `composer.json` and the module settings, then builds the container: the PHP image, extensions, system packages, Composer, ini and environment, global Composer packages, the manifests, `composer install` or `composer update`, then the sources and the optimized autoloader. Each step is a layer, so a change to the sources reruns only the last two. When Composer picks the versions (`HIGHEST`, or `LOCKED` without `composer.lock`), the constructor first runs `composer update --no-install` with a value that changes at every run, and puts the hash of the lock it writes on the install: a new release reruns the install and the checks, and nothing else does. This relies on the engine running the constructor at every session, which it does because the constructor takes the `Workspace`; the checks are cached by the state of the object it returns.
 
 | Role | Functions | Contract |
 |---|---|---|

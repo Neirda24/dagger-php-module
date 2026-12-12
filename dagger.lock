@@ -8,6 +8,7 @@
 ["","git-sha",["github.com/dagger/dagger","refs/tags/v1.0.0-beta.31"],"04ffbcb465811ce16f97fcf46357d2bd14b90269"]
 ["","git-sha",["github.com/dagger/php-sdk","refs/tags/v1.5.0"],"3b9973245045f6a46e9852aba949575b9968a472"]
 ["","git-sha",["github.com/dagger/sdk-helpers","refs/tags/v1.0.13"],"7472f0a11f0e7adfbe3241bf5275c85d0afec378"]
+["","oci-sha",["docker.io/library/alpine:3"],"sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc"]
 ["","oci-sha",["docker.io/library/composer:2"],"sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f"]
 ["","oci-sha",["docker.io/library/php:8.2-cli"],"sha256:82eed64c00d19d2903de7f2ee86d37a9e960d4870947dc16c2f555594f472cbd"]
 ["","oci-sha",["docker.io/library/php:8.3-cli"],"sha256:a59cecda6bd7ba9b117d3f1047963fdd6e04f8a87012401831ef3caf44324f9a"]

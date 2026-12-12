@@ -268,6 +268,8 @@ dagger check --env lowest
 dagger api call --env lowest php phpunit
 ```
 
+Dagger caches a check with no expiry, and the package registry is not one of its inputs. When Composer picks the versions, with `HIGHEST` or with `LOCKED` and no `composer.lock` (a library that ignores its lock), the module asks Composer at every run which versions it would install, with `composer update --no-install`. A release published since the last run changes the answer, and the install and the checks run again; the same answer keeps them cached. `LOWEST` picks the same versions at every run and asks nothing.
+
 There is no built-in matrix setting: one environment is one row of the matrix. The recipe below tests a Symfony bundle against several Symfony versions. `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version during `composer update`. The bundle keeps its PHPStan configuration in `phpstan.dist.neon`, which the module finds by itself. `phpstan-6.4.dist.neon` includes it and ignores the errors that only Symfony 6.4 reports, so the `sf64` row names it with `phpstanConfig`. A row for a Symfony version without a stable release adds `minimumStability = "dev"`, as `sf81-dev` does.
 
 ```toml
@@ -375,7 +377,7 @@ if (false === $check->pass()) {
 
 ## Performance
 
-- The module reads `composer.json` and `composer.lock` once, when it loads. Nothing else runs until a check or a function asks for a result.
+- The module reads `composer.json` and `composer.lock` once, when it loads. With `HIGHEST`, or with `LOCKED` and no `composer.lock`, it also runs `composer update --no-install` at every run, which takes about a second on a small project. Nothing else runs until a check or a function asks for a result.
 - Dependencies install from the manifests alone, before the sources are copied. Editing a source file keeps the `composer install` layer cached. A project with a `path` repository is the exception: Composer needs those directories, so the whole project goes in before the install. The `globalPackages` layer comes before the manifests, so editing them keeps it cached too.
 - The Composer cache is a Dagger cache volume, shared by every project. PHPStan has its own cache volume per project.
 - The Composer package of Mago downloads the `mago` binary (about 11 MB) the first time it runs. When Mago can run, the build runs `mago --version` after the install and before the sources, with an autoloader of the dependencies alone, so the two Mago checks and the Mago generator share one download and editing a source file keeps it cached.
