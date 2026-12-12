@@ -1,6 +1,6 @@
 {
     "name": "fixture/failing",
-    "description": "Project whose PHPUnit test fails, with one violation for Rector, PHP_CodeSniffer and each Mago check.",
+    "description": "Project whose PHPUnit test fails, with one violation for PHP-CS-Fixer, Rector, PHP_CodeSniffer and each Mago check.",
     "license": "MIT",
     "require": {
         "php": "^8.2"
@@ -9,7 +9,8 @@
         "phpunit/phpunit": "^11.5",
         "rector/rector": "^2.0",
         "squizlabs/php_codesniffer": "^4.0",
-        "carthage-software/mago": "^1.0"
+        "carthage-software/mago": "^1.0",
+        "friendsofphp/php-cs-fixer": "^3.64"
     },
     "autoload": {
         "psr-4": {

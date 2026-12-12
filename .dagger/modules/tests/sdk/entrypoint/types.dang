@@ -26,7 +26,7 @@ type ModuleTypes {
         )
         .withFunction(
           function("libraryPasses", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Every check passes on a library that configures every tool, and its tests pass, called from another module")
+            .withDescription("On a library called from another module, composer-validate and phpstan pass, cs-fixer changes nothing and the tests pass")
             .withCheck
         )
         .withFunction(
@@ -36,22 +36,22 @@ type ModuleTypes {
         )
         .withFunction(
           function("qualityPasses", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Rector, PHP_CodeSniffer and Mago pass on clean code, and rector-fix changes nothing")
+            .withDescription("On clean code, PHP_CodeSniffer and Mago pass and the rector and mago-format generators change nothing")
             .withCheck
         )
         .withFunction(
           function("qualityViolationsFail", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A violation fails the rector, phpcs and Mago checks, and rector-fix fixes the Rector one")
+            .withDescription("A violation fails the phpcs and Mago checks, and each generator changes the files it fixes")
             .withCheck
         )
         .withFunction(
           function("detectsRectorDistConfig", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("rector.dist.php enables the rector check when rector.php is missing")
+            .withDescription("rector.dist.php enables the rector generator when rector.php is missing")
             .withCheck
         )
         .withFunction(
           function("skipsUnconfiguredTools", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A tool without configuration file is skipped")
+            .withDescription("A tool without configuration file is skipped: its check passes and its generator changes nothing")
             .withCheck
         )
         .withFunction(
@@ -61,7 +61,7 @@ type ModuleTypes {
         )
         .withFunction(
           function("toolsSettingIsStrict", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A check listed in the tools setting fails when its configuration file is missing, an unknown name fails")
+            .withDescription("A check or generator listed in the tools setting fails when its configuration file is missing, one left out does nothing, an unknown name fails")
             .withCheck
         )
         .withFunction(

@@ -1,6 +1,6 @@
 # PHP
 
-The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago on any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs a check for every tool whose configuration file it finds. PHPUnit is a function, not a check: see [Run the tests](#run-the-tests).
+The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago on any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs a check or a generator for every tool whose configuration file it finds. PHP-CS-Fixer, Rector and `mago format` are generators: `dagger generate` applies their fixes, and `dagger check` fails while fixes remain. PHPUnit is a function, not a check: see [Run the tests](#run-the-tests).
 
 ## Requirements
 
@@ -23,14 +23,15 @@ No version is tagged yet, so the examples use `@main`. Releases will be tagged, 
 Run these commands from the root of your project, next to `composer.json`.
 
 ```shell
-dagger api call php info          # what the module found and what each check will run
+dagger api call php info          # what the module found and what each check and generator will run
 dagger check -l                   # list the checks
 dagger check                      # run every check
 dagger check -i                   # run the checks, open an interactive shell where one fails
+dagger generate                   # apply the PHP-CS-Fixer, Rector and Mago format fixes, after a preview
 dagger api call php phpunit       # run the tests
 ```
 
-`info` runs no tool. Start with it when a check does not do what you expect.
+`info` runs no tool. Start with it when a check or a generator does not do what you expect.
 
 ## Checks
 
@@ -38,17 +39,24 @@ dagger api call php phpunit       # run the tests
 | --- | --- | --- |
 | `php/composer-validate` | `composer validate --no-check-publish`, plus `--no-check-lock` with `LOWEST` and `HIGHEST` | A `composer.json` exists. Without one the check fails and names the `path` setting |
 | `php/phpstan` | `vendor/bin/phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon` exists, or `phpstanConfig` is set |
-| `php/cs-fixer` | `vendor/bin/php-cs-fixer fix --dry-run --diff` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` exists, or `csFixerConfig` is set |
-| `php/rector` | `vendor/bin/rector process --dry-run --no-progress-bar` | `rector.php` or `rector.dist.php` exists, or `rectorConfig` is set |
 | `php/phpcs` | `vendor/bin/phpcs -q` | `.phpcs.xml`, `phpcs.xml`, `.phpcs.xml.dist` or `phpcs.xml.dist` exists, or `phpcsConfig` is set |
 | `php/mago-lint` | `vendor/bin/mago lint` | A Mago configuration file exists, or `magoConfig` is set |
 | `php/mago-analyze` | `vendor/bin/mago analyze` | Same as `mago-lint` |
-| `php/mago-format` | `vendor/bin/mago format --check` | Same as `mago-lint` |
+| `php/cs-fixer/stale` | The `cs-fixer` generator | See [Generators](#generators) |
+| `php/rector/stale` | The `rector` generator | See [Generators](#generators) |
+| `php/mago-format/stale` | The `mago-format` generator | See [Generators](#generators) |
 
-Mago reads the first of `mago.toml`, `mago.yaml`, `mago.yml`, `mago.json`, `mago.dist.toml`, `mago.dist.yaml`, `mago.dist.yml` and `mago.dist.json`, and so does the module. Its three checks are separate. A project that uses Mago only to format its code skips the other two: add this line to the `[modules.php]` table of its `dagger.toml`, the one that holds `source`.
+Mago reads the first of `mago.toml`, `mago.yaml`, `mago.yml`, `mago.json`, `mago.dist.toml`, `mago.dist.yaml`, `mago.dist.yml` and `mago.dist.json`, and so does the module. It has two checks and a generator. A project that uses Mago only to format its code skips the two checks:
+
+```shell
+dagger workspace config modules.php.check.skip mago-lint,mago-analyze
+```
+
+The command adds this table to `dagger.toml`, which you can also write by hand:
 
 ```toml
-check.skip = ["mago-lint", "mago-analyze"]
+[modules.php.check]
+skip = ["mago-lint", "mago-analyze"]
 ```
 
 Dagger ignores a name in `check.skip` that matches no check, without an error: `dagger check -l` shows what remains.
@@ -58,9 +66,47 @@ dagger check php/phpstan          # one check
 dagger check 'php/mago-*'         # a pattern
 ```
 
-A tool whose configuration file is missing is skipped, and its check passes: Dagger has no "skipped" status. Use `info` to see what runs, and the `tools` setting to require tools (see [Settings](#settings)).
+A tool whose configuration file is missing is skipped: its check passes, as Dagger has no "skipped" status, and its generator changes nothing. Use `info` to see what runs, and the `tools` setting to require tools (see [Settings](#settings)).
 
 A configured tool whose binary is not installed fails with a message naming the Composer package to add to `require-dev`.
+
+## Generators
+
+| Generator | Runs | Runs when |
+| --- | --- | --- |
+| `php/cs-fixer` | `vendor/bin/php-cs-fixer fix` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` exists, or `csFixerConfig` is set |
+| `php/rector` | `vendor/bin/rector process --no-progress-bar` | `rector.php` or `rector.dist.php` exists, or `rectorConfig` is set |
+| `php/mago-format` | `vendor/bin/mago format` | A Mago configuration file exists, or `magoConfig` is set |
+
+A generator runs its tool on a copy of the project and returns the files the tool changes. It writes nothing by itself.
+
+```shell
+dagger generate                   # every generator: preview the changes, then confirm
+dagger generate -y                # apply the changes without asking
+dagger generate php/rector        # one generator
+dagger generate -l                # list the generators
+```
+
+`dagger check` runs each generator as a check named after it, such as `php/rector/stale`. The check fails while the generator has changes to apply, and shows them as a patch. `dagger check --generated=false` leaves out these checks for one run.
+
+When two generators change the same file, `dagger generate` refuses to merge their changes. Run them one at a time: `dagger generate php/rector`, then `dagger generate php/cs-fixer`.
+
+To keep a generator out of `dagger generate`, and its `stale` check out of `dagger check`, skip it:
+
+```shell
+dagger workspace config modules.php.generate.skip cs-fixer
+```
+
+The command adds this table to `dagger.toml`:
+
+```toml
+[modules.php.generate]
+skip = ["cs-fixer"]
+```
+
+Dagger applies the changes of a generator relative to the directory you run it from, and they cannot reach a file above that directory. Run from the project root or above it, a generator covers the whole project. Run from a subdirectory of the project, such as `src`, it covers that subdirectory only, and so does its `stale` check. Run from a directory outside the project, it changes nothing.
+
+The `rector` generator returns every file Rector writes in the project: when the Rector configuration puts its cache inside the project with `withCache()`, the cache files come back as added paths. Keep the Rector cache outside the project, as its default `/tmp/rector_cached_files` does.
 
 ## Run the tests
 
@@ -86,15 +132,13 @@ dagger api call php phpunit --args=--filter,CalculatorTest stdout
 
 ## Functions
 
-These are not checks. They run on demand.
+These are neither checks nor generators. They run on demand.
 
 | Command | What it does |
 | --- | --- |
-| `dagger api call php info` | Prints what the module detected and what each check will run |
+| `dagger api call php info` | Prints what the module detected and what each check and generator will run |
 | `dagger api call php container terminal` | Opens a shell in the project container, with PHP, the extensions and the dependencies installed |
 | `dagger api call php phpunit --args=--filter,CalculatorTest stdout` | Runs PHPUnit with these arguments |
-| `dagger api call php cs-fixer-fix` | Fixes the code style, prints the diff and asks before writing it to the workspace |
-| `dagger api call php rector-fix` | Applies the Rector changes, prints the diff and asks before writing it to the workspace |
 | `dagger api call php coverage export --path=coverage` | Runs PHPUnit with coverage and exports the HTML report and `clover.xml`. Needs `pcov` or `xdebug` in `extensions` |
 | `dagger api call php phpstan-baseline export --path=phpstan-baseline.neon` | Generates a PHPStan baseline of the current errors |
 | `dagger api call php composer-audit stdout` | Runs `composer audit --locked` |
@@ -107,9 +151,7 @@ dagger api call php composer-audit --cache-key=$(date +%F) stdout
 
 `composer audit` is a function and not a check because a check takes no arguments.
 
-Checks take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settings pass extra arguments to their tools. `phpunit` and `coverage` take `--args`. `phpstan-baseline`, `cs-fixer-fix` and `rector-fix` use the same configuration file as their check.
-
-`rector-fix` returns every file Rector writes in the project: when the Rector configuration puts its cache inside the project with `withCache()`, the cache files come back as added paths. Keep the Rector cache outside the project, as its default `/tmp/rector_cached_files` does.
+Checks and generators take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settings pass extra arguments to their tools. `phpunit` and `coverage` take `--args`. `phpstan-baseline` uses the same configuration file as the `phpstan` check.
 
 ## What the module detects
 
@@ -119,8 +161,8 @@ Checks take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settin
 - **Image.** `php:<version>-cli`, unless the `base` setting gives another container. `git` and `unzip` are always installed, plus the `packages` setting.
 - **Excluded paths.** `vendor`, `.dagger`, `.git` and `node_modules` never enter the container, nor, when the project is read from the workspace, the files `.gitignore` excludes. The `exclude` setting adds more.
 - **Binaries.** Tools run from `config.bin-dir` of `composer.json`, `vendor/bin` by default.
-- **Configuration files.** Each check looks for its configuration file at the project root, in the order of the [checks table](#checks). A config setting such as `phpstanConfig` names another file and passes it to the tool (`--configuration`, `--config` or `--standard`). The module does not check that the file exists: the tool reports it.
-- **Required but not configured.** When `require` or `require-dev` lists `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes, unless the `tools` setting lists it.
+- **Configuration files.** Each check and generator looks for its configuration file at the project root, in the order of the [checks](#checks) and [generators](#generators) tables. A config setting such as `phpstanConfig` names another file and passes it to the tool (`--configuration`, `--config` or `--standard`). The module does not check that the file exists: the tool reports it.
+- **Required but not configured.** When `require` or `require-dev` lists `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes and the generator changes nothing, unless the `tools` setting lists it.
 - **Composer plugins.** The install runs with `--no-scripts`, which skips the scripts of `composer.json` but not the plugins it allows. `phpstan/extension-installer`, for example, writes its configuration during the install.
 
 `info` on a library that configures PHPUnit, PHPStan and PHP-CS-Fixer:
@@ -135,10 +177,11 @@ phpunit       phpunit.xml.dist (function, not a check)
 checks        detected from configuration files
   composer-validate  composer.json
   phpstan            phpstan.dist.neon
+  phpcs              not configured (no .phpcs.xml, phpcs.xml, .phpcs.xml.dist, phpcs.xml.dist)
+  ...
+generators    applied by dagger generate, reported by dagger check as <name>/stale
   cs-fixer           .php-cs-fixer.dist.php
   rector             not configured (no rector.php, rector.dist.php)
-  phpcs              not configured (no .phpcs.xml, phpcs.xml, .phpcs.xml.dist, phpcs.xml.dist)
-  mago-lint          not configured (no mago.toml, mago.yaml, mago.yml, mago.json, mago.dist.toml, mago.dist.yaml, mago.dist.yml, mago.dist.json)
   ...
 ```
 
@@ -175,7 +218,7 @@ dagger module settings php version 8.4
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
 | `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
-| `tools` | list of strings | every tool with a configuration file | Checks to run: `composer-validate`, `phpstan`, `cs-fixer`, `rector`, `phpcs`, `mago-lint`, `mago-analyze`, `mago-format`. A listed check without its configuration file fails, a check not listed is skipped, an unknown name fails every check |
+| `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
 | `exclude` | list of strings | none | Paths to leave out, on top of the defaults |
 | `phpstanConfig` | string | detected | PHPStan configuration file, relative to the project, passed as `--configuration` |
 | `csFixerConfig` | string | detected | PHP-CS-Fixer configuration file, passed as `--config` |
@@ -183,10 +226,10 @@ dagger module settings php version 8.4
 | `phpcsConfig` | string | detected | PHP_CodeSniffer ruleset, passed as `--standard` |
 | `magoConfig` | string | detected | Mago configuration file, passed as `--config` |
 | `phpstanArgs` | list of strings | none | Arguments added to every PHPStan run, including `phpstan-baseline` |
-| `rectorArgs` | list of strings | none | Arguments added to every Rector run, including `rector-fix` |
+| `rectorArgs` | list of strings | none | Arguments added to every Rector run |
 | `phpcsArgs` | list of strings | none | Arguments added to every PHP_CodeSniffer run |
 
-`source` is a setting too, as `dagger module settings php` shows. It takes a directory, as a path or a `dag://` address, and exists for a calling module that passes the project as a directory (see [Use it from another module](#use-it-from-another-module)). In `dagger.toml`, set `path` instead: it tells the module where the project is in the workspace, which `info` shows and `cs-fixer-fix` and `rector-fix` need to write their changes in the right place.
+`source` is a setting too, as `dagger module settings php` shows. It takes a directory, as a path or a `dag://` address, and exists for a calling module that passes the project as a directory (see [Use it from another module](#use-it-from-another-module)). In `dagger.toml`, set `path` instead: it tells the module where the project is in the workspace, which `info` shows and the generators need to write their changes in the right place.
 
 ### Private packages
 
@@ -335,19 +378,20 @@ if (false === $check->pass()) {
 - The module reads `composer.json` and `composer.lock` once, when it loads. Nothing else runs until a check or a function asks for a result.
 - Dependencies install from the manifests alone, before the sources are copied. Editing a source file keeps the `composer install` layer cached. A project with a `path` repository is the exception: Composer needs those directories, so the whole project goes in before the install. The `globalPackages` layer comes before the manifests, so editing them keeps it cached too.
 - The Composer cache is a Dagger cache volume, shared by every project. PHPStan has its own cache volume per project.
-- The Composer package of Mago downloads the `mago` binary (about 11 MB) the first time it runs. When a Mago check can run, the build runs `mago --version` after the install and before the sources, with an autoloader of the dependencies alone, so the three Mago checks share one download and editing a source file keeps it cached.
-- A check with no configuration file returns without running anything. It still starts the module's PHP process, which adds about 0.1 to 0.2 seconds next to the checks that run.
+- The Composer package of Mago downloads the `mago` binary (about 11 MB) the first time it runs. When Mago can run, the build runs `mago --version` after the install and before the sources, with an autoloader of the dependencies alone, so the two Mago checks and the Mago generator share one download and editing a source file keeps it cached.
+- A check or generator with no configuration file returns without running anything. It still starts the module's PHP process, which adds about 0.1 to 0.2 seconds next to the checks that run.
 - `dagger.lock` pins the digest of the images the module pulls. Refresh the digests with `dagger lock update`.
 
 ## Limitations
 
 - The official Debian-based `php` images are the default. Alpine images work through `base`, but are not tested.
 - The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. Composer plugins still run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts.
-- A check with nothing to run passes. Use `info` and the `tools` setting to see and enforce what runs.
+- A check with nothing to run passes, and a generator with nothing to run changes nothing. Use `info` and the `tools` setting to see and enforce what runs.
+- `dagger generate` refuses two generators that change the same file: run them one at a time.
 - `dagger check` does not run the tests: call `phpunit`.
 - There is no matrix setting. See the section above.
 - `composer audit` is a function, not a check.
-- The Mago checks need network access the first time they run, to download the binary from GitHub.
+- The Mago checks and generator need network access the first time they run, to download the binary from GitHub.
 
 ## Development
 
@@ -361,7 +405,7 @@ dagger api call php info
 dagger api call php container terminal
 ```
 
-After a change to the constructor, a function signature or an attribute, run `dagger generate -y` before `dagger check`. A change inside a function body needs nothing.
+After a change to the constructor, a function signature or an attribute, run `dagger generate -y` before `dagger check`. A change inside a function body needs nothing. `dagger generate -y` also runs the module's generators on `tests/fixtures/library`, which leave it unchanged.
 
 To try your checkout on a real project, install the module from its local path in that project:
 

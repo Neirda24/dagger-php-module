@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Dagger\Clients\Php;
 
 /**
- * PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json
+ * PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json
  */
 class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble, \Dagger\Node
 {
@@ -68,24 +68,6 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file
-     */
-    public function csFixer(): \Dagger\Check
-    {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('csFixer');
-        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
-    }
-
-    /**
-     * Check the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting
-     */
-    public function rector(): \Dagger\Check
-    {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('rector');
-        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
-    }
-
-    /**
      * Check the coding standard with PHP_CodeSniffer, when .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist exists or the phpcsConfig setting names a file. Arguments come from the phpcsArgs setting
      */
     public function phpcs(): \Dagger\Check
@@ -113,29 +95,29 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Check the formatting with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one
+     * Fix the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file
      */
-    public function magoFormat(): \Dagger\Check
+    public function csFixer(): \Dagger\Changeset
     {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('magoFormat');
-        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
-    }
-
-    /**
-     * Fix the code style with PHP-CS-Fixer, as changes to apply to the workspace
-     */
-    public function csFixerFix(): \Dagger\Changeset
-    {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('csFixerFix');
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('csFixer');
         return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
     /**
-     * Refactor the code with Rector, as changes to apply to the workspace
+     * Refactor the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting
      */
-    public function rectorFix(): \Dagger\Changeset
+    public function rector(): \Dagger\Changeset
     {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('rectorFix');
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('rector');
+        return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Format the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one
+     */
+    public function magoFormat(): \Dagger\Changeset
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('magoFormat');
         return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
