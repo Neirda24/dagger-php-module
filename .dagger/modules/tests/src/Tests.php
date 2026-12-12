@@ -11,7 +11,6 @@ use Dagger\Attribute\Doc;
 use Dagger\Check as CheckResult;
 use Dagger\Clients\Php\Client as PhpModule;
 use Dagger\Clients\Php\Php;
-use Dagger\Clients\Php\PhpDependencies;
 use Dagger\Directory;
 use Dagger\Workspace;
 use GraphQL\Exception\QueryError;
@@ -175,6 +174,16 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('rector.dist.php enables the rector check when rector.php is missing')]
+    public function detectsRectorDistConfig(): void
+    {
+        $failing = $this->fixture('failing');
+        $source = $failing->withoutFile('rector.php')->withFile('rector.dist.php', $failing->file('rector.php'));
+
+        self::assertFails(PhpModule::php(ws: $this->ws, source: $source)->rector(), 'src/DeadCode.php', 'rector with rector.dist.php');
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('A tool without configuration file is skipped')]
     public function skipsUnconfiguredTools(): void
     {
@@ -305,7 +314,7 @@ final class Tests
             ws: $this->ws,
             source: self::project(['name' => 'acme/app', 'require' => ['php' => '^8.2', 'symfony/console' => '^6.4 || ^7.0']]),
             environment: ['SYMFONY_REQUIRE=6.4.*'],
-            dependencies: PhpDependencies::HIGHEST,
+            dependencies: 'HIGHEST',
             globalPackages: ['symfony/flex=^2.0'],
         );
 
@@ -320,7 +329,7 @@ final class Tests
     public function appliesMinimumStability(): void
     {
         $source = self::project(['name' => 'acme/app', 'description' => 'Test project', 'require' => ['php' => '^8.2', 'psr/log' => '^3.0']]);
-        $php = PhpModule::php(ws: $this->ws, source: $source, dependencies: PhpDependencies::HIGHEST, minimumStability: 'dev');
+        $php = PhpModule::php(ws: $this->ws, source: $source, dependencies: 'HIGHEST', minimumStability: 'dev');
 
         $installed = self::installedVersion($php, 'psr/log');
         if (true === str_contains($installed, 'dev')) {
@@ -337,8 +346,23 @@ final class Tests
         $locked = PhpModule::php(ws: $this->ws, source: $source, minimumStability: 'dev');
         self::assertFails($locked->composerValidate(), 'needs the dependencies setting LOWEST or HIGHEST', 'minimumStability with LOCKED');
 
-        $unknown = PhpModule::php(ws: $this->ws, source: $source, dependencies: PhpDependencies::HIGHEST, minimumStability: 'nightly');
+        $unknown = PhpModule::php(ws: $this->ws, source: $source, dependencies: 'HIGHEST', minimumStability: 'nightly');
         self::assertFails($unknown->composerValidate(), 'Unknown minimumStability setting: nightly', 'minimumStability nightly');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The dependencies setting takes LOCKED, LOWEST or HIGHEST in any case, and another value fails every check')]
+    public function parsesDependencies(): void
+    {
+        foreach (['lowest' => 'lowest', 'Highest' => 'highest', 'LOCKED' => 'locked'] as $setting => $expected) {
+            $info = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), dependencies: $setting)->info();
+            if (false === str_contains($info, "dependencies  {$expected} ")) {
+                throw new RuntimeException("dependencies {$setting} should read as {$expected}, info says:\n{$info}");
+            }
+        }
+
+        $unknown = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), dependencies: 'newest');
+        self::assertFails($unknown->composerValidate(), 'Unknown dependencies setting: newest. Known: LOCKED, LOWEST, HIGHEST.', 'dependencies newest');
     }
 
     #[DaggerFunction, Check]
@@ -354,7 +378,7 @@ final class Tests
     #[Doc('The LOWEST dependencies setting installs older versions than composer.lock')]
     public function installsLowestDependencies(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), dependencies: PhpDependencies::LOWEST);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), dependencies: 'LOWEST');
         $installed = self::installedVersion($php, 'phpunit/phpunit');
 
         // composer.lock of the fixture holds 11.5.58; the lowest version without a security advisory is older.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks, and PHPUnit as a function. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0 (CLI v1.0.0-beta.31 or later) and the PHP SDK `github.com/dagger/php-sdk` v1.5.0. User documentation is in `README.md`.
+A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks, and PHPUnit as a function. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0-beta.31 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.5.0. User documentation is in `README.md`.
 
 ## Layout
 
@@ -13,7 +13,7 @@ dagger-php-module/
 ├── php/                         # the module
 │   ├── src/Php.php              # constructor (settings), checks, functions
 │   ├── src/ComposerProject.php  # PHP version, extensions and tool packages from composer.json / composer.lock
-│   ├── src/Dependencies.php     # enum LOCKED / LOWEST / HIGHEST
+│   ├── src/Dependencies.php     # enum behind the dependencies setting: LOCKED / LOWEST / HIGHEST
 │   └── dagger-module.toml
 ├── .dagger/modules/tests/       # test module: calls php as a client against the fixtures
 └── tests/fixtures/              # library, minimal, failing (a violation for every tool), quality (clean Rector, phpcs, Mago)
@@ -33,7 +33,7 @@ dagger generate -y               # regenerate the SDK/client code after changing
 
 Run `dagger generate -y` after any change to the constructor, a function signature or an attribute, before `dagger check`.
 
-In `dagger.toml`, an enum setting holds a JSON string with v1.0.0-beta.31: `dependencies = '"LOWEST"'`.
+`dependencies` is a string setting, read in any case: `dependencies = "LOWEST"`. It is not an enum because an enum setting takes a different TOML form on v1.0.0-beta.31 (`'"LOWEST"'`) and on v1.0.0-beta.32 (`"LOWEST"`).
 
 ## Design rules
 
@@ -45,7 +45,7 @@ In `dagger.toml`, an enum setting holds a JSON string with v1.0.0-beta.31: `depe
 - One `sync()` per check. A check that has nothing to run returns without failing (Dagger has no "skipped" status); `info` and the `tools` setting expose what runs.
 - No fluent builder and no sub-objects. Each module function call starts a PHP process, so chained calls would pay that cost at every step.
 - Layer order is for caching: tools and extensions, then `globalPackages`, then the manifests (`composer.json`, `composer.lock`, `auth.json`) copied file by file with `withFile` (a `withDirectory` with `include` would key the layer on the whole project) and `composer install --no-scripts --no-autoloader`, then `mago --version` when a Mago check can run, then the sources, then `dump-autoload`. The Mago wrapper needs an autoloader to download its binary: the warm-up dumps a vendor-only one from a copy of `composer.json` without `autoload` and `autoload-dev`, whose paths come with the sources (a `classmap` on a missing path makes `dump-autoload` fail). Editing a source file must not invalidate the install or the Mago binary.
-- A function result is cached with no expiry, so anything time-dependent (`composer audit`) is a function, not a check.
+- A function or check result is cached with no expiry. A time-dependent result (`composer audit`) is a function with an argument that enters its cache key (`cacheKey`), because a check takes no arguments.
 
 ## Daggerverse standards
 

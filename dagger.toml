@@ -21,4 +21,4 @@ is-module = true
 clients = ["./php"]
 
 [env.lowest.modules.php.settings]
-dependencies = '"LOWEST"'
+dependencies = "LOWEST"

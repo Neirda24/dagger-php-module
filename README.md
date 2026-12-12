@@ -4,7 +4,7 @@ The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSn
 
 ## Requirements
 
-The module needs the Dagger CLI v1.0.0-beta.31 or later. Dagger 1.0 is in beta: the `latest` install channel still serves 0.21.x, which cannot load this module.
+The module runs on the Dagger CLI v1.0.0-beta.31, the version its CI uses. Dagger 1.0 is in beta: the `latest` install channel still serves 0.21.x, which cannot load this module.
 
 ```shell
 curl -fsSL https://dl.dagger.io/dagger/install.sh | DAGGER_VERSION=v1.0.0-beta.31 sh
@@ -39,16 +39,15 @@ dagger api call php phpunit       # run the tests
 | `php/composer-validate` | `composer validate --no-check-publish`, plus `--no-check-lock` with `LOWEST` and `HIGHEST` | A `composer.json` exists. Without one the check fails and names the `path` setting |
 | `php/phpstan` | `vendor/bin/phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon` exists, or `phpstanConfig` is set |
 | `php/cs-fixer` | `vendor/bin/php-cs-fixer fix --dry-run --diff` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` exists, or `csFixerConfig` is set |
-| `php/rector` | `vendor/bin/rector process --dry-run --no-progress-bar` | `rector.php` exists, or `rectorConfig` is set |
+| `php/rector` | `vendor/bin/rector process --dry-run --no-progress-bar` | `rector.php` or `rector.dist.php` exists, or `rectorConfig` is set |
 | `php/phpcs` | `vendor/bin/phpcs -q` | `.phpcs.xml`, `phpcs.xml`, `.phpcs.xml.dist` or `phpcs.xml.dist` exists, or `phpcsConfig` is set |
 | `php/mago-lint` | `vendor/bin/mago lint` | A Mago configuration file exists, or `magoConfig` is set |
 | `php/mago-analyze` | `vendor/bin/mago analyze` | Same as `mago-lint` |
 | `php/mago-format` | `vendor/bin/mago format --check` | Same as `mago-lint` |
 
-Mago reads the first of `mago.toml`, `mago.yaml`, `mago.yml`, `mago.json`, `mago.dist.toml`, `mago.dist.yaml`, `mago.dist.yml` and `mago.dist.json`, and so does the module. Its three checks are separate. A project that uses Mago only to format its code skips the other two in its `dagger.toml`:
+Mago reads the first of `mago.toml`, `mago.yaml`, `mago.yml`, `mago.json`, `mago.dist.toml`, `mago.dist.yaml`, `mago.dist.yml` and `mago.dist.json`, and so does the module. Its three checks are separate. A project that uses Mago only to format its code skips the other two: add this line to the `[modules.php]` table of its `dagger.toml`, the one that holds `source`.
 
 ```toml
-[modules.php]
 check.skip = ["mago-lint", "mago-analyze"]
 ```
 
@@ -100,11 +99,17 @@ These are not checks. They run on demand.
 | `dagger api call php phpstan-baseline export --path=phpstan-baseline.neon` | Generates a PHPStan baseline of the current errors |
 | `dagger api call php composer-audit stdout` | Runs `composer audit --locked` |
 
-`composer audit` is a function and not a check on purpose: Dagger caches a function result with no expiry, so a check would keep reporting the advisories of the day it first ran. Run it on a schedule that changes its inputs, or call it from your own pipeline.
+Dagger caches the result of a function with no expiry, as it does the result of a check. Run again on the same `composer.lock`, `composer-audit` returns the advisories of its first run. Its `--cache-key` argument takes any value, and a value the cache has not seen runs a new audit. The date gives one audit a day:
+
+```shell
+dagger api call php composer-audit --cache-key=$(date +%F) stdout
+```
+
+`composer audit` is a function and not a check because a check takes no arguments.
 
 Checks take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settings pass extra arguments to their tools. `phpunit` and `coverage` take `--args`. `phpstan-baseline`, `cs-fixer-fix` and `rector-fix` use the same configuration file as their check.
 
-`rector-fix` returns every file Rector writes in the project: when `rector.php` puts its cache inside the project with `withCache()`, the cache files come back as added paths. Keep the Rector cache outside the project, as its default `/tmp/rector_cached_files` does.
+`rector-fix` returns every file Rector writes in the project: when the Rector configuration puts its cache inside the project with `withCache()`, the cache files come back as added paths. Keep the Rector cache outside the project, as its default `/tmp/rector_cached_files` does.
 
 ## What the module detects
 
@@ -131,7 +136,7 @@ checks        detected from configuration files
   composer-validate  composer.json
   phpstan            phpstan.dist.neon
   cs-fixer           .php-cs-fixer.dist.php
-  rector             not configured (no rector.php)
+  rector             not configured (no rector.php, rector.dist.php)
   phpcs              not configured (no .phpcs.xml, phpcs.xml, .phpcs.xml.dist, phpcs.xml.dist)
   mago-lint          not configured (no mago.toml, mago.yaml, mago.yml, mago.json, mago.dist.toml, mago.dist.yaml, mago.dist.yml, mago.dist.json)
   ...
@@ -146,11 +151,9 @@ Settings go in `dagger.toml`, under `[modules.php.settings]`. The keys are the a
 version = "8.4"
 extensions = ["pcov", "intl"]
 phpstanConfig = "phpstan.ci.neon"
-dependencies = '"HIGHEST"'
+dependencies = "HIGHEST"
 composerAuth = "env://COMPOSER_AUTH"
 ```
-
-With v1.0.0-beta.31, the value of an enum setting such as `dependencies` must be a JSON string inside the TOML string: `'"HIGHEST"'`. A plain `"HIGHEST"`, which `dagger module settings php dependencies HIGHEST` writes, fails with `not valid JSON: 'HIGHEST'`.
 
 You can also set one from the command line:
 
@@ -167,7 +170,7 @@ dagger module settings php version 8.4
 | `packages` | list of strings | none | System packages to install |
 | `ini` | list of strings | none | php.ini directives, as `key=value`. `memory_limit=-1` is always set |
 | `environment` | list of strings | none | Environment variables, as `KEY=VALUE` |
-| `dependencies` | enum | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable` |
+| `dependencies` | string | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable`. The case does not matter. Another value fails every check |
 | `minimumStability` | string | the one of `composer.json` | `stable`, `RC`, `beta`, `alpha` or `dev`, set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
 | `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install |
@@ -183,7 +186,7 @@ dagger module settings php version 8.4
 | `rectorArgs` | list of strings | none | Arguments added to every Rector run, including `rector-fix` |
 | `phpcsArgs` | list of strings | none | Arguments added to every PHP_CodeSniffer run |
 
-`source` is not a setting: it lets a calling module pass the project as a directory (see [Use it from another module](#use-it-from-another-module)).
+`source` is a setting too, as `dagger module settings php` shows. It takes a directory, as a path or a `dag://` address, and exists for a calling module that passes the project as a directory (see [Use it from another module](#use-it-from-another-module)). In `dagger.toml`, set `path` instead: it tells the module where the project is in the workspace, which `info` shows and `cs-fixer-fix` and `rector-fix` need to write their changes in the right place.
 
 ### Private packages
 
@@ -201,7 +204,7 @@ dagger check
 
 ### A custom base image
 
-`base` takes a container, so it can point at the output of another module. This is useful to add a database or system libraries the `packages` setting cannot provide.
+`base` takes a container, so it can point at the output of another module. This is useful to add a database or system libraries the `packages` setting cannot provide. A `dag://<module>/<function>` address names a function of another module installed in the workspace. Here, `php-with-db` of a module installed as `ci` returns the container:
 
 ```toml
 [modules.php.settings]
@@ -214,7 +217,7 @@ Dagger environments overlay settings. This runs the checks against the lowest ve
 
 ```toml
 [env.lowest.modules.php.settings]
-dependencies = '"LOWEST"'
+dependencies = "LOWEST"
 ```
 
 ```shell
@@ -222,35 +225,39 @@ dagger check --env lowest
 dagger api call --env lowest php phpunit
 ```
 
-There is no built-in matrix setting: one environment is one row of the matrix. The recipe below follows a bundle that supports several Symfony versions. `phpstan.dist.neon` holds the common configuration, and `phpstan-6.4.dist.neon` and `phpstan-7.4.dist.neon` include it and add the errors to ignore on that version. `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version during `composer update`.
+There is no built-in matrix setting: one environment is one row of the matrix. The recipe below tests a Symfony bundle against several Symfony versions. `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version during `composer update`. The bundle keeps its PHPStan configuration in `phpstan.dist.neon`, which the module finds by itself. `phpstan-6.4.dist.neon` includes it and ignores the errors that only Symfony 6.4 reports, so the `sf64` row names it with `phpstanConfig`. A row for a Symfony version without a stable release adds `minimumStability = "dev"`, as `sf81-dev` does.
 
 ```toml
 [env.sf64.modules.php.settings]
 version = "8.2"
-dependencies = '"HIGHEST"'
+dependencies = "HIGHEST"
 globalPackages = ["symfony/flex"]
 environment = ["SYMFONY_REQUIRE=6.4.*"]
 phpstanConfig = "phpstan-6.4.dist.neon"
 
 [env.sf74.modules.php.settings]
 version = "8.4"
-dependencies = '"HIGHEST"'
+dependencies = "HIGHEST"
 globalPackages = ["symfony/flex"]
 environment = ["SYMFONY_REQUIRE=7.4.*"]
-phpstanConfig = "phpstan-7.4.dist.neon"
 
-[env.sf80-dev.modules.php.settings]
+[env.sf80.modules.php.settings]
 version = "8.4"
-dependencies = '"HIGHEST"'
-minimumStability = "dev"
+dependencies = "HIGHEST"
 globalPackages = ["symfony/flex"]
 environment = ["SYMFONY_REQUIRE=8.0.*"]
-phpstanConfig = "phpstan-8.0.dist.neon"
+
+[env.sf81-dev.modules.php.settings]
+version = "8.4"
+dependencies = "HIGHEST"
+minimumStability = "dev"
+globalPackages = ["symfony/flex"]
+environment = ["SYMFONY_REQUIRE=8.1.*"]
 ```
 
 `HIGHEST` runs `composer update --prefer-stable`, so the `dev` row still takes stable releases where they exist. The module itself knows nothing about Symfony: `globalPackages`, `environment` and `phpstanConfig` are generic settings, and the versions come from the environment you write.
 
-A GitHub Actions matrix runs one environment per job:
+A GitHub Actions matrix runs one environment per job. Call the action once per job: it installs the CLI and runs one command, and the next commands run in `run:` steps. A second call of the action fails, because it runs `dagger --silent version` when the CLI is already installed, and the 1.0 CLI refuses that flag.
 
 ```yaml
 jobs:
@@ -259,7 +266,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [sf64, sf74, sf80-dev]
+        env: [sf64, sf74, sf80, sf81-dev]
     steps:
       - uses: actions/checkout@v4
       - uses: dagger/dagger-for-github@v8.4.1
@@ -267,11 +274,7 @@ jobs:
           version: v1.0.0-beta.31
           verb: check
           args: --env ${{ matrix.env }}
-      - uses: dagger/dagger-for-github@v8.4.1
-        with:
-          version: v1.0.0-beta.31
-          verb: call
-          args: --env ${{ matrix.env }} php phpunit stdout
+      - run: dagger api call --env ${{ matrix.env }} php phpunit stdout
 ```
 
 To test several PHP versions without an environment, install the module once per version, under different names, with a different `version` setting each.

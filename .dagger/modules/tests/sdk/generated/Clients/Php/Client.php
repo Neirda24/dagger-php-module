@@ -23,7 +23,7 @@ final class Client
         ?array $packages = [],
         ?array $ini = [],
         ?array $environment = [],
-        ?PhpDependencies $dependencies = null,
+        ?string $dependencies = 'LOCKED',
         ?array $installFlags = [],
         ?\Dagger\Secret $composerAuth = null,
         ?array $tools = [],

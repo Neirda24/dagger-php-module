@@ -12,8 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Checks: `php/composer-validate`, `php/phpstan`, `php/cs-fixer`, `php/rector`, `php/phpcs`, `php/mago-lint`, `php/mago-analyze` and `php/mago-format`. Checks take no arguments. A tool runs when its configuration file exists, or when the `tools` setting lists it.
 - PHP version detection from `config.platform.php`, `require.php` and the `php` requirement of the packages of `composer.lock`, and a `version` setting to override it.
 - PHP extensions from the `ext-*` requirements of `composer.json` and `composer.lock` and from the `extensions` setting, installed with php-extension-installer. Only the extensions compiled into every image from 8.1 to 8.6 are skipped, so `mbstring` is installed on 8.6.
-- Settings: `path`, `version`, `base`, `extensions`, `packages`, `ini`, `environment`, `dependencies` (`LOCKED`, `LOWEST`, `HIGHEST`), `minimumStability`, `installFlags`, `globalPackages`, `composerAuth`, `tools`, `exclude`, `phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`, `phpstanArgs`, `rectorArgs` and `phpcsArgs`.
-- Functions: `info`, `container`, `phpunit`, `cs-fixer-fix`, `rector-fix`, `coverage`, `phpstan-baseline` and `composer-audit`.
+- Settings: `path`, `version`, `base`, `extensions`, `packages`, `ini`, `environment`, `dependencies` (`LOCKED`, `LOWEST` or `HIGHEST`, in any case), `minimumStability`, `installFlags`, `globalPackages`, `composerAuth`, `tools`, `exclude`, `phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`, `phpstanArgs`, `rectorArgs` and `phpcsArgs`.
+- Functions: `info`, `container`, `phpunit`, `cs-fixer-fix`, `rector-fix`, `coverage`, `phpstan-baseline` and `composer-audit`. `composer-audit` takes a `cacheKey` argument: a new value runs a new audit instead of returning the cached one.
 - `phpunit` is a function that takes PHPUnit's arguments and returns its container: `dagger check` does not run the tests, and there is no `phpunitArgs` setting.
 - Config settings (`phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`) name a configuration file other than the default ones, for the check and for the fix and baseline functions.
 - `globalPackages` installs Composer packages globally, with their plugins allowed, before the project install. `minimumStability` sets `minimum-stability` for `LOWEST` and `HIGHEST`; `HIGHEST` runs `composer update --prefer-stable`, and `composer-validate` skips the lock check in both modes.
@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- The module targets Dagger 1.0 (v1.0.0-beta.31 or later) and `github.com/dagger/php-sdk` v1.5.0.
+- The module targets Dagger 1.0, tested with the CLI v1.0.0-beta.31, and `github.com/dagger/php-sdk` v1.5.0.
 - Settings go in `dagger.toml` and are the arguments of the module constructor.
 - The license is Apache-2.0.
 

@@ -77,7 +77,7 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Check the code with Rector, when rector.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting
+     * Check the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting
      */
     public function rector(): \Dagger\Check
     {
@@ -173,11 +173,14 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Audit the locked dependencies for security advisories. Not a check: a function result is cached until composer.lock changes
+     * Audit the locked dependencies for security advisories. Its result is cached with no expiry: a new cacheKey runs a new audit
      */
-    public function composerAudit(): \Dagger\Container
+    public function composerAudit(?string $cacheKey = ''): \Dagger\Container
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('composerAudit');
+        if (null !== $cacheKey) {
+        $innerQueryBuilder->setArgument('cacheKey', $cacheKey);
+        }
         return new \Dagger\Container($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 }

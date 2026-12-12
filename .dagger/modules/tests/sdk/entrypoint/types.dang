@@ -45,6 +45,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("detectsRectorDistConfig", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("rector.dist.php enables the rector check when rector.php is missing")
+            .withCheck
+        )
+        .withFunction(
           function("skipsUnconfiguredTools", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("A tool without configuration file is skipped")
             .withCheck
@@ -82,6 +87,11 @@ type ModuleTypes {
         .withFunction(
           function("appliesMinimumStability", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("minimumStability dev keeps stable versions with HIGHEST, passes composer-validate, and needs LOWEST or HIGHEST")
+            .withCheck
+        )
+        .withFunction(
+          function("parsesDependencies", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The dependencies setting takes LOCKED, LOWEST or HIGHEST in any case, and another value fails every check")
             .withCheck
         )
         .withFunction(

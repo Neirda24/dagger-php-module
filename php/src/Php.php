@@ -62,10 +62,10 @@ final class Php
     private const TOOLS = ['composer-validate', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
     private const STABILITIES = ['stable', 'RC', 'beta', 'alpha', 'dev'];
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
-    private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.xml.dist', 'phpunit.dist.xml'];
+    private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'];
     private const PHPSTAN_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon'];
     private const CS_FIXER_CONFIGS = ['.php-cs-fixer.php', '.php-cs-fixer.dist.php'];
-    private const RECTOR_CONFIGS = ['rector.php'];
+    private const RECTOR_CONFIGS = ['rector.php', 'rector.dist.php'];
     private const PHPCS_CONFIGS = ['.phpcs.xml', 'phpcs.xml', '.phpcs.xml.dist', 'phpcs.xml.dist'];
     private const MAGO_CONFIGS = ['mago.toml', 'mago.yaml', 'mago.yml', 'mago.json', 'mago.dist.toml', 'mago.dist.yaml', 'mago.dist.yml', 'mago.dist.json'];
     private const MAGO_PACKAGE = 'carthage-software/mago';
@@ -198,8 +198,8 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Environment variables, as KEY=VALUE')]
         array $environment = [],
-        #[Doc('How Composer installs the dependencies')]
-        Dependencies $dependencies = Dependencies::Locked,
+        #[Doc('How Composer installs the dependencies, in any case: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable')]
+        string $dependencies = 'LOCKED',
         #[ListOfType('string')]
         #[Doc('Extra flags for composer install or composer update')]
         array $installFlags = [],
@@ -224,7 +224,7 @@ final class Php
         string $phpstanConfig = '',
         #[Doc('PHP-CS-Fixer configuration file, relative to the project. Empty: .php-cs-fixer.php or .php-cs-fixer.dist.php')]
         string $csFixerConfig = '',
-        #[Doc('Rector configuration file, relative to the project. Empty: rector.php')]
+        #[Doc('Rector configuration file, relative to the project. Empty: rector.php or rector.dist.php')]
         string $rectorConfig = '',
         #[Doc('PHP_CodeSniffer ruleset, relative to the project. Empty: .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist')]
         string $phpcsConfig = '',
@@ -238,11 +238,11 @@ final class Php
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
-        $this->dependencies = $dependencies;
+        $this->dependencies = self::knownDependencies($dependencies);
         $this->customBase = null !== $base;
         $this->settingExtensions = ComposerProject::installable($extensions);
         $this->tools = self::knownTools($tools);
-        $minimumStability = self::knownStability($minimumStability, $dependencies);
+        $minimumStability = self::knownStability($minimumStability, $this->dependencies);
         $this->phpstanArgs = $phpstanArgs;
         $this->rectorArgs = $rectorArgs;
         $this->phpcsArgs = $phpcsArgs;
@@ -354,7 +354,7 @@ final class Php
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Check the code with Rector, when rector.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting')]
+    #[Doc('Check the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting')]
     public function rector(): void
     {
         if (false === $this->shouldRun('rector', $this->rectorConfig, self::RECTOR_CONFIGS)) {
@@ -485,10 +485,14 @@ final class Php
     }
 
     #[DaggerFunction]
-    #[Doc('Audit the locked dependencies for security advisories. Not a check: a function result is cached until composer.lock changes')]
-    public function composerAudit(): Container
-    {
-        return $this->env->withExec(['composer', 'audit', '--locked']);
+    #[Doc('Audit the locked dependencies for security advisories. Its result is cached with no expiry: a new cacheKey runs a new audit')]
+    public function composerAudit(
+        #[Doc('Any value. A value the cache has not seen, such as the date, runs a new audit')]
+        string $cacheKey = '',
+    ): Container {
+        $env = '' === $cacheKey ? $this->env : $this->env->withEnvVariable('DAGGER_PHP_CACHE_KEY', $cacheKey);
+
+        return $env->withExec(['composer', 'audit', '--locked']);
     }
 
     private static function resolveRoot(Workspace $ws, string $path): string
@@ -774,6 +778,12 @@ final class Php
         }
 
         return array_values($tools);
+    }
+
+    private static function knownDependencies(string $dependencies): Dependencies
+    {
+        return Dependencies::tryFrom(strtolower(trim($dependencies)))
+            ?? throw new InvalidArgumentException("Unknown dependencies setting: {$dependencies}. Known: LOCKED, LOWEST, HIGHEST.");
     }
 
     private static function knownStability(string $stability, Dependencies $dependencies): string
