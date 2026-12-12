@@ -1,0 +1,16 @@
+{
+    "name": "fixture/failing",
+    "description": "Project whose single PHPUnit test fails.",
+    "license": "MIT",
+    "require": {
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Fixture\\Failing\\Tests\\": "tests/"
+        }
+    }
+}
