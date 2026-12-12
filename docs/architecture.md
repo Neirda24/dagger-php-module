@@ -47,7 +47,7 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 
 ### Collections
 
-- Where: nothing upstream. The PHP SDK has no collection attributes, and no issue in dagger/php-sdk or dagger/dagger asks for them; dagger/dagger#14449 brought collections to the Go, Python, TypeScript and Dang SDKs only. The SDK needs `#[Collection]`, `#[Keys]`, `#[Get]` and `#[Delta]`, the names the Java and TypeScript SDKs use.
+- Where: branch `feat/collections`. It adds `#[Collection]`, `#[Keys]`, `#[Get]` and `#[Delta]`, the names the Java and TypeScript SDKs use, and lets a check require its enclosing collection. Upstream has nothing: no issue in dagger/php-sdk or dagger/dagger asks for them, and dagger/dagger#14449 brought collections to the Go, Python, TypeScript and Dang SDKs only. On v1.0.0-beta.32, a collection's selection flags work only for a module installed in `dagger.toml`, not with `-m`.
 - Today: environments express the rows that differ in settings, and one install per project or per PHP version expresses the rest.
 - Once upstream:
   - `versions`: a collection keyed by a new `versions` setting, empty by default so that `dagger check` keeps its cost. Its item, `Version`, carries the same checks as `Php`, plus `phpunit` and `container`. `dagger check --php-version=8.4` runs one version, `dagger call --php-version=8.4 phpunit` tests on it, and a CI matrix gets one job per key. It replaces the install-per-version recipe.
