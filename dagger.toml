@@ -19,3 +19,6 @@ is-module = true
 [sdks.php.scopes.".dagger/modules/tests"]
 is-module = true
 clients = ["./php"]
+
+[env.lowest.modules.php.settings]
+dependencies = "LOWEST"

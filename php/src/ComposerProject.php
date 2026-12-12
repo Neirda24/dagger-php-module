@@ -10,6 +10,7 @@ use RuntimeException;
 use Throwable;
 
 use function array_filter;
+use function array_intersect;
 use function array_keys;
 use function array_map;
 use function array_merge;
@@ -27,17 +28,17 @@ use function strtolower;
 use function substr;
 use function trim;
 
-/** PHP version and extensions a project needs, read from its composer.json and composer.lock. */
+/** PHP version, extensions and tools of a project, read from its composer.json and composer.lock. */
 final class ComposerProject
 {
     public const KNOWN_VERSIONS = ['8.1', '8.2', '8.3', '8.4', '8.5', '8.6'];
     public const DEFAULT_VERSION = '8.5';
 
-    // Compiled into every official php image: installing them again would fail or rebuild PHP.
+    // Compiled into every official php image from 8.1 to 8.6.
     private const BUILTIN_EXTENSIONS = [
-        'core', 'ctype', 'curl', 'date', 'dom', 'fileinfo', 'filter', 'hash', 'iconv', 'json', 'lexbor', 'libxml',
-        'mbstring', 'mysqlnd', 'openssl', 'pcre', 'pdo', 'pdo_sqlite', 'phar', 'posix', 'random', 'readline',
-        'reflection', 'session', 'simplexml', 'sodium', 'spl', 'sqlite3', 'standard', 'tokenizer', 'uri', 'xml',
+        'core', 'ctype', 'curl', 'date', 'dom', 'fileinfo', 'filter', 'hash', 'iconv', 'json', 'libxml',
+        'mysqlnd', 'openssl', 'pcre', 'pdo', 'pdo_sqlite', 'phar', 'posix', 'readline',
+        'reflection', 'session', 'simplexml', 'sodium', 'spl', 'sqlite3', 'standard', 'tokenizer', 'xml',
         'xmlreader', 'xmlwriter', 'zlib',
     ];
 
@@ -132,6 +133,24 @@ final class ComposerProject
         }
 
         return false;
+    }
+
+    /**
+     * @param list<string> $packages
+     *
+     * @return list<string> those of the packages that require or require-dev of composer.json lists
+     */
+    public function required(array $packages): array
+    {
+        $required = [];
+        foreach (['require', 'require-dev'] as $section) {
+            $require = $this->composer[$section] ?? [];
+            foreach (array_keys(true === is_array($require) ? $require : []) as $package) {
+                $required[] = strtolower((string) $package);
+            }
+        }
+
+        return array_values(array_intersect($packages, $required));
     }
 
     public function binDir(): string

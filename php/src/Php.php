@@ -21,8 +21,10 @@ use Throwable;
 
 use function array_diff;
 use function array_filter;
+use function array_intersect;
 use function array_map;
 use function array_merge;
+use function array_pad;
 use function array_unique;
 use function array_values;
 use function dirname;
@@ -35,29 +37,57 @@ use function is_string;
 use function json_decode;
 use function ltrim;
 use function md5;
+use function preg_split;
 use function rtrim;
 use function sort;
 use function str_contains;
 use function str_starts_with;
+use function strcasecmp;
 use function strlen;
+use function strtolower;
 use function substr;
 use function trim;
 
 use function Dagger\core;
 
 #[DaggerObject]
-#[Doc('PHP toolchain: Composer, PHPUnit, PHPStan and PHP-CS-Fixer checks, configured from composer.json')]
+#[Doc('PHP toolchain: Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago checks and a PHPUnit function, configured from composer.json')]
 final class Php
 {
     private const COMPOSER_IMAGE = 'composer:2';
     private const EXTENSION_INSTALLER_IMAGE = 'mlocati/php-extension-installer:2';
     private const WORKDIR = '/app';
     private const INI_DIR = '/etc/dagger-php';
-    private const TOOLS = ['composer-validate', 'phpunit', 'phpstan', 'cs-fixer'];
+    private const COMPOSER_HOME = '/composer';
+    private const TOOLS = ['composer-validate', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
+    private const STABILITIES = ['stable', 'RC', 'beta', 'alpha', 'dev'];
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
-    private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.xml.dist', 'phpunit.dist.xml'];
+    private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'];
     private const PHPSTAN_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon'];
     private const CS_FIXER_CONFIGS = ['.php-cs-fixer.php', '.php-cs-fixer.dist.php'];
+    private const RECTOR_CONFIGS = ['rector.php', 'rector.dist.php'];
+    private const PHPCS_CONFIGS = ['.phpcs.xml', 'phpcs.xml', '.phpcs.xml.dist', 'phpcs.xml.dist'];
+    private const MAGO_CONFIGS = ['mago.toml', 'mago.yaml', 'mago.yml', 'mago.json', 'mago.dist.toml', 'mago.dist.yaml', 'mago.dist.yml', 'mago.dist.json'];
+    private const MAGO_PACKAGE = 'carthage-software/mago';
+    private const MAGO_CHECKS = ['mago-lint', 'mago-analyze', 'mago-format'];
+    // Runs the mago wrapper once with a vendor-only autoloader, as the root autoload paths come with the sources.
+    private const MAGO_WARMUP = <<<'SH'
+        set -e
+        test -x "$1" || exit 0
+        php -r '$c = json_decode(file_get_contents("composer.json")); unset($c->autoload, $c->{"autoload-dev"}); file_put_contents("/tmp/dagger-php-mago.json", json_encode($c));'
+        COMPOSER=/tmp/dagger-php-mago.json composer dump-autoload --no-scripts --no-plugins
+        rm /tmp/dagger-php-mago.json
+        exec "$1" --version
+        SH;
+    private const TOOL_PACKAGES = [
+        'phpstan' => ['phpstan/phpstan'],
+        'cs-fixer' => ['friendsofphp/php-cs-fixer', 'php-cs-fixer/shim'],
+        'rector' => ['rector/rector'],
+        'phpcs' => ['squizlabs/php_codesniffer'],
+        'mago-lint' => [self::MAGO_PACKAGE],
+        'mago-analyze' => [self::MAGO_PACKAGE],
+        'mago-format' => [self::MAGO_PACKAGE],
+    ];
 
     #[DaggerFunction]
     #[Doc('PHP minor version the project runs on')]
@@ -87,6 +117,20 @@ final class Php
 
     private string $csFixerConfig = '';
 
+    private string $rectorConfig = '';
+
+    private string $phpcsConfig = '';
+
+    private string $magoConfig = '';
+
+    /** @var list<string> the config settings that are set, such as phpstanConfig */
+    #[ListOfType('string')]
+    private array $configSettings = [];
+
+    /** @var list<string> tool packages that composer.json requires directly */
+    #[ListOfType('string')]
+    private array $requiredToolPackages = [];
+
     /** @var list<string> */
     #[ListOfType('string')]
     private array $composerExtensions = [];
@@ -101,11 +145,15 @@ final class Php
 
     /** @var list<string> */
     #[ListOfType('string')]
-    private array $phpunitArgs;
+    private array $phpstanArgs;
 
     /** @var list<string> */
     #[ListOfType('string')]
-    private array $phpstanArgs;
+    private array $rectorArgs;
+
+    /** @var list<string> */
+    #[ListOfType('string')]
+    private array $phpcsArgs;
 
     private Dependencies $dependencies;
 
@@ -121,8 +169,10 @@ final class Php
      * @param list<string> $installFlags
      * @param list<string> $tools
      * @param list<string> $exclude
-     * @param list<string> $phpunitArgs
      * @param list<string> $phpstanArgs
+     * @param list<string> $rectorArgs
+     * @param list<string> $phpcsArgs
+     * @param list<string> $globalPackages
      */
     #[DaggerFunction]
     public function __construct(
@@ -148,42 +198,81 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Environment variables, as KEY=VALUE')]
         array $environment = [],
-        #[Doc('How Composer installs the dependencies')]
-        Dependencies $dependencies = Dependencies::Locked,
+        #[Doc('How Composer installs the dependencies, in any case: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable')]
+        string $dependencies = 'LOCKED',
         #[ListOfType('string')]
         #[Doc('Extra flags for composer install or composer update')]
         array $installFlags = [],
         #[Doc('Value of COMPOSER_AUTH, for private packages')]
         ?Secret $composerAuth = null,
         #[ListOfType('string')]
-        #[Doc('Checks to run: composer-validate, phpunit, phpstan, cs-fixer. Empty: every check whose configuration file is found. A listed check without its configuration fails')]
+        #[Doc('Checks to run: composer-validate, phpstan, cs-fixer, rector, phpcs, mago-lint, mago-analyze, mago-format. Empty: every check whose configuration file is found. A listed check without its configuration fails')]
         array $tools = [],
         #[ListOfType('string')]
         #[Doc('Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules')]
         array $exclude = [],
         #[ListOfType('string')]
-        #[Doc('Arguments added to every PHPUnit run')]
-        array $phpunitArgs = [],
-        #[ListOfType('string')]
         #[Doc('Arguments added to every PHPStan run')]
         array $phpstanArgs = [],
+        #[ListOfType('string')]
+        #[Doc('Arguments added to every Rector run')]
+        array $rectorArgs = [],
+        #[ListOfType('string')]
+        #[Doc('Arguments added to every PHP_CodeSniffer run')]
+        array $phpcsArgs = [],
+        #[Doc('PHPStan configuration file, relative to the project. Empty: phpstan.neon, phpstan.neon.dist or phpstan.dist.neon')]
+        string $phpstanConfig = '',
+        #[Doc('PHP-CS-Fixer configuration file, relative to the project. Empty: .php-cs-fixer.php or .php-cs-fixer.dist.php')]
+        string $csFixerConfig = '',
+        #[Doc('Rector configuration file, relative to the project. Empty: rector.php or rector.dist.php')]
+        string $rectorConfig = '',
+        #[Doc('PHP_CodeSniffer ruleset, relative to the project. Empty: .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist')]
+        string $phpcsConfig = '',
+        #[Doc('Mago configuration file, relative to the project. Empty: mago.toml or another name Mago reads')]
+        string $magoConfig = '',
+        #[ListOfType('string')]
+        #[Doc('Composer packages to install globally before the project, as vendor/package, optionally followed by a constraint after :, = or a space. Their plugins are allowed')]
+        array $globalPackages = [],
+        #[Doc('minimum-stability for LOWEST and HIGHEST: stable, RC, beta, alpha or dev. Empty: the one of composer.json')]
+        string $minimumStability = '',
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
-        $this->dependencies = $dependencies;
+        $this->dependencies = self::knownDependencies($dependencies);
         $this->customBase = null !== $base;
         $this->settingExtensions = ComposerProject::installable($extensions);
         $this->tools = self::knownTools($tools);
-        $this->phpunitArgs = $phpunitArgs;
+        $minimumStability = self::knownStability($minimumStability, $this->dependencies);
         $this->phpstanArgs = $phpstanArgs;
+        $this->rectorArgs = $rectorArgs;
+        $this->phpcsArgs = $phpcsArgs;
 
         $excluded = array_merge(self::DEFAULT_EXCLUDE, $exclude);
         $project = null === $source
             ? $ws->directory($this->root, exclude: $excluded, gitignore: true)
             : $source->filter(exclude: $excluded);
 
-        [$project, $manifests, $pathRepositories] = $this->detect($project, $version);
-        $this->env = $this->build($project, $manifests, $pathRepositories, $base, $packages, $ini, $environment, $composerAuth, $installFlags);
+        $configs = [
+            'phpstanConfig' => $phpstanConfig,
+            'csFixerConfig' => $csFixerConfig,
+            'rectorConfig' => $rectorConfig,
+            'phpcsConfig' => $phpcsConfig,
+            'magoConfig' => $magoConfig,
+        ];
+        [$project, $manifests, $pathRepositories] = $this->detect($project, $version, $configs);
+        $this->env = $this->build(
+            $project,
+            $manifests,
+            $pathRepositories,
+            $base,
+            $packages,
+            $ini,
+            $environment,
+            $composerAuth,
+            $installFlags,
+            $globalPackages,
+            $minimumStability,
+        );
     }
 
     #[DaggerFunction]
@@ -204,11 +293,16 @@ final class Php
             "image         {$image}",
             'extensions    ' . ([] === $extensions ? 'none to install' : implode(', ', $extensions)),
             "dependencies  {$this->dependencies->value} ({$lock})",
+            'phpunit       ' . ('' === $this->phpunitConfig ? 'no PHPUnit configuration' : "{$this->phpunitConfig} (function, not a check)"),
             "checks        {$tools}",
             '  composer-validate  ' . (true === $this->hasComposerJson ? 'composer.json' : 'no composer.json'),
-            '  phpunit            ' . self::found($this->phpunitConfig, self::PHPUNIT_CONFIGS),
-            '  phpstan            ' . self::found($this->phpstanConfig, self::PHPSTAN_CONFIGS),
-            '  cs-fixer           ' . self::found($this->csFixerConfig, self::CS_FIXER_CONFIGS),
+            '  phpstan            ' . $this->found('phpstan', $this->phpstanConfig, self::PHPSTAN_CONFIGS, 'phpstanConfig'),
+            '  cs-fixer           ' . $this->found('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS, 'csFixerConfig'),
+            '  rector             ' . $this->found('rector', $this->rectorConfig, self::RECTOR_CONFIGS, 'rectorConfig'),
+            '  phpcs              ' . $this->found('phpcs', $this->phpcsConfig, self::PHPCS_CONFIGS, 'phpcsConfig'),
+            '  mago-lint          ' . $this->found('mago-lint', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
+            '  mago-analyze       ' . $this->found('mago-analyze', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
+            '  mago-format        ' . $this->found('mago-format', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
         ]) . "\n";
     }
 
@@ -231,26 +325,14 @@ final class Php
             throw new RuntimeException("No composer.json in {$this->where()}. Set the path setting to the directory of your PHP project.");
         }
 
-        $this->env->withExec(['composer', 'validate', '--no-check-publish'])->sync();
+        // With LOWEST and HIGHEST, composer.lock comes from the install, not from the project.
+        $lock = Dependencies::Locked === $this->dependencies ? [] : ['--no-check-lock'];
+
+        $this->env->withExec(['composer', 'validate', '--no-check-publish', ...$lock])->sync();
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Run PHPUnit, when phpunit.xml.dist, phpunit.xml or phpunit.dist.xml exists. Arguments come from the phpunitArgs setting')]
-    public function phpunit(): void
-    {
-        if (false === $this->shouldRun('phpunit', $this->phpunitConfig, self::PHPUNIT_CONFIGS)) {
-            return;
-        }
-
-        $this->tool(
-            "{$this->binDir}/phpunit",
-            $this->phpunitArgs,
-            "{$this->phpunitConfig} exists but {$this->binDir}/phpunit does not: require phpunit/phpunit in require-dev.",
-        )->sync();
-    }
-
-    #[DaggerFunction, Check]
-    #[Doc('Run PHPStan, when phpstan.neon, phpstan.neon.dist or phpstan.dist.neon exists. Arguments come from the phpstanArgs setting')]
+    #[Doc('Run PHPStan, when phpstan.neon, phpstan.neon.dist or phpstan.dist.neon exists or the phpstanConfig setting names a file. Arguments come from the phpstanArgs setting')]
     public function phpstan(): void
     {
         if (false === $this->shouldRun('phpstan', $this->phpstanConfig, self::PHPSTAN_CONFIGS)) {
@@ -261,7 +343,7 @@ final class Php
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists')]
+    #[Doc('Check the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file')]
     public function csFixer(): void
     {
         if (false === $this->shouldRun('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS)) {
@@ -271,21 +353,100 @@ final class Php
         $this->csFixerRun(['--dry-run', '--diff'])->sync();
     }
 
+    #[DaggerFunction, Check]
+    #[Doc('Check the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting')]
+    public function rector(): void
+    {
+        if (false === $this->shouldRun('rector', $this->rectorConfig, self::RECTOR_CONFIGS)) {
+            return;
+        }
+
+        $this->rectorRun(['--dry-run'])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Check the coding standard with PHP_CodeSniffer, when .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist exists or the phpcsConfig setting names a file. Arguments come from the phpcsArgs setting')]
+    public function phpcs(): void
+    {
+        if (false === $this->shouldRun('phpcs', $this->phpcsConfig, self::PHPCS_CONFIGS)) {
+            return;
+        }
+
+        $standard = true === $this->fromSetting('phpcsConfig') ? ["--standard={$this->phpcsConfig}"] : [];
+
+        $this->tool(
+            "{$this->binDir}/phpcs",
+            ['-q', ...$standard, ...$this->phpcsArgs],
+            "{$this->phpcsConfig} exists but {$this->binDir}/phpcs does not: require squizlabs/php_codesniffer in require-dev.",
+        )->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Lint the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one')]
+    public function magoLint(): void
+    {
+        if (false === $this->shouldRun('mago-lint', $this->magoConfig, self::MAGO_CONFIGS)) {
+            return;
+        }
+
+        $this->magoRun(['lint'])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Analyze the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one')]
+    public function magoAnalyze(): void
+    {
+        if (false === $this->shouldRun('mago-analyze', $this->magoConfig, self::MAGO_CONFIGS)) {
+            return;
+        }
+
+        $this->magoRun(['analyze'])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Check the formatting with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one')]
+    public function magoFormat(): void
+    {
+        if (false === $this->shouldRun('mago-format', $this->magoConfig, self::MAGO_CONFIGS)) {
+            return;
+        }
+
+        $this->magoRun(['format', '--check'])->sync();
+    }
+
     #[DaggerFunction]
     #[Doc('Fix the code style with PHP-CS-Fixer, as changes to apply to the workspace')]
     public function csFixerFix(): Changeset
     {
         $this->requireConfig('cs-fixer', $this->csFixerConfig, self::CS_FIXER_CONFIGS);
 
-        $prefix = $this->changesPrefix();
-        $fixed = $this->csFixerRun([])->directory(self::WORKDIR)->filter(exclude: [$this->vendorDir]);
-        $original = $this->env->directory(self::WORKDIR)->filter(exclude: [$this->vendorDir]);
-        if ('' === $prefix) {
-            return $fixed->changes($original);
-        }
+        return $this->changes($this->csFixerRun([]));
+    }
 
-        return core()->directory()->withDirectory($prefix, $fixed)
-            ->changes(core()->directory()->withDirectory($prefix, $original));
+    #[DaggerFunction]
+    #[Doc('Refactor the code with Rector, as changes to apply to the workspace')]
+    public function rectorFix(): Changeset
+    {
+        $this->requireConfig('rector', $this->rectorConfig, self::RECTOR_CONFIGS);
+
+        return $this->changes($this->rectorRun([]));
+    }
+
+    /**
+     * @param list<string> $args
+     */
+    #[DaggerFunction]
+    #[Doc('Run PHPUnit with these arguments. Not a check: dagger check does not run the tests')]
+    public function phpunit(
+        #[ListOfType('string')]
+        #[Doc('PHPUnit arguments')]
+        array $args = [],
+    ): Container {
+        return $this->tool(
+            "{$this->binDir}/phpunit",
+            $args,
+            "{$this->binDir}/phpunit does not exist: require phpunit/phpunit in require-dev.",
+        );
     }
 
     /**
@@ -298,8 +459,6 @@ final class Php
         #[Doc('Extra PHPUnit arguments')]
         array $args = [],
     ): Directory {
-        $this->requireConfig('phpunit', $this->phpunitConfig, self::PHPUNIT_CONFIGS);
-
         $guard = 'php -r \'exit(extension_loaded("pcov") || extension_loaded("xdebug") ? 0 : 1);\''
             . ' || { echo "Coverage needs the pcov or xdebug extension: add one of them to the extensions setting." >&2; exit 1; }; exec "$@"';
 
@@ -308,7 +467,7 @@ final class Php
             ->withExec([
                 'sh', '-c', $guard, 'sh', "{$this->binDir}/phpunit",
                 '--coverage-html', '/coverage/html', '--coverage-clover', '/coverage/clover.xml',
-                ...$this->phpunitArgs, ...$args,
+                ...$args,
             ])
             ->directory('/coverage');
     }
@@ -326,10 +485,14 @@ final class Php
     }
 
     #[DaggerFunction]
-    #[Doc('Audit the locked dependencies for security advisories. Not a check: a function result is cached until composer.lock changes')]
-    public function composerAudit(): Container
-    {
-        return $this->env->withExec(['composer', 'audit', '--locked']);
+    #[Doc('Audit the locked dependencies for security advisories. Its result is cached with no expiry: a new cacheKey runs a new audit')]
+    public function composerAudit(
+        #[Doc('Any value. A value the cache has not seen, such as the date, runs a new audit')]
+        string $cacheKey = '',
+    ): Container {
+        $env = '' === $cacheKey ? $this->env : $this->env->withEnvVariable('DAGGER_PHP_CACHE_KEY', $cacheKey);
+
+        return $env->withExec(['composer', 'audit', '--locked']);
     }
 
     private static function resolveRoot(Workspace $ws, string $path): string
@@ -348,9 +511,11 @@ final class Php
     }
 
     /**
+     * @param array<string, string> $configs the config settings, by name
+     *
      * @return array{Directory, list<string>, bool} the project (empty when unreadable), the manifests to install from, and whether composer.json has path repositories
      */
-    private function detect(Directory $project, string $version): array
+    private function detect(Directory $project, string $version, array $configs): array
     {
         try {
             $entries = array_map(static fn (string $entry): string => rtrim($entry, '/'), $project->entries());
@@ -362,8 +527,11 @@ final class Php
         $this->hasComposerJson = in_array('composer.json', $entries, true);
         $this->hasComposerLock = in_array('composer.lock', $entries, true);
         $this->phpunitConfig = self::first(self::PHPUNIT_CONFIGS, $entries);
-        $this->phpstanConfig = self::first(self::PHPSTAN_CONFIGS, $entries);
-        $this->csFixerConfig = self::first(self::CS_FIXER_CONFIGS, $entries);
+        $this->phpstanConfig = $this->configFile($configs, 'phpstanConfig', self::PHPSTAN_CONFIGS, $entries);
+        $this->csFixerConfig = $this->configFile($configs, 'csFixerConfig', self::CS_FIXER_CONFIGS, $entries);
+        $this->rectorConfig = $this->configFile($configs, 'rectorConfig', self::RECTOR_CONFIGS, $entries);
+        $this->phpcsConfig = $this->configFile($configs, 'phpcsConfig', self::PHPCS_CONFIGS, $entries);
+        $this->magoConfig = $this->configFile($configs, 'magoConfig', self::MAGO_CONFIGS, $entries);
 
         $composer = true === $this->hasComposerJson ? self::decode(self::contents($project, 'composer.json')) ?? [] : [];
         $lock = true === $this->hasComposerLock ? self::decode(self::contents($project, 'composer.lock')) : null;
@@ -376,6 +544,7 @@ final class Php
         $this->composerExtensions = $composerProject->extensions();
         $this->binDir = $composerProject->binDir();
         $this->vendorDir = $composerProject->vendorDir();
+        $this->requiredToolPackages = $composerProject->required(array_values(array_unique(array_merge(...array_values(self::TOOL_PACKAGES)))));
 
         $name = $composer['name'] ?? null;
         $this->projectName = true === is_string($name) ? $name : $this->where();
@@ -389,13 +558,12 @@ final class Php
     }
 
     /**
+     * @param list<string> $manifests
      * @param list<string> $packages
      * @param list<string> $ini
      * @param list<string> $environment
      * @param list<string> $installFlags
-     */
-    /**
-     * @param list<string> $manifests
+     * @param list<string> $globalPackages
      */
     private function build(
         Directory $project,
@@ -407,6 +575,8 @@ final class Php
         array $environment,
         ?Secret $composerAuth,
         array $installFlags,
+        array $globalPackages,
+        string $minimumStability,
     ): Container {
         $extensions = ComposerProject::installable(array_merge($this->composerExtensions, $this->settingExtensions));
         $packages = array_values(array_unique(array_merge(['git', 'unzip'], $packages)));
@@ -445,6 +615,10 @@ final class Php
             $env = $env->withSecretVariable('COMPOSER_AUTH', $composerAuth);
         }
 
+        if ([] !== $globalPackages) {
+            $env = self::withGlobalPackages($env, $globalPackages);
+        }
+
         if (false === $this->hasComposerJson) {
             return $env->withDirectory(self::WORKDIR, $project);
         }
@@ -463,10 +637,29 @@ final class Php
             }
         }
 
+        if ('' !== $minimumStability) {
+            $env = $env->withExec(['composer', 'config', 'minimum-stability', $minimumStability]);
+        }
+
+        $env = $env->withExec([...$this->installCommand(), '--no-scripts', '--no-autoloader', '--no-progress', ...$installFlags]);
+
+        if (true === $this->usesMago()) {
+            // The mago package downloads its binary on its first run: once here, before the sources, for the three checks.
+            $env = $env->withExec(['sh', '-c', self::MAGO_WARMUP, 'sh', "{$this->binDir}/mago"]);
+        }
+
         return $env
-            ->withExec([...$this->installCommand(), '--no-scripts', '--no-autoloader', '--no-progress', ...$installFlags])
             ->withDirectory(self::WORKDIR, $sources)
             ->withExec(['composer', 'dump-autoload', '--optimize']);
+    }
+
+    private function usesMago(): bool
+    {
+        if ('' === $this->magoConfig) {
+            return false;
+        }
+
+        return [] === $this->tools || [] !== array_intersect(self::MAGO_CHECKS, $this->tools);
     }
 
     /**
@@ -477,7 +670,7 @@ final class Php
         return match ($this->dependencies) {
             Dependencies::Locked => ['composer', 'install'],
             Dependencies::Lowest => ['composer', 'update', '--prefer-lowest', '--prefer-stable'],
-            Dependencies::Highest => ['composer', 'update'],
+            Dependencies::Highest => ['composer', 'update', '--prefer-stable'],
         };
     }
 
@@ -487,12 +680,14 @@ final class Php
     private function phpstanRun(array $args): Container
     {
         $cache = 'dagger-php-phpstan-' . substr(md5($this->projectName), 0, 12);
+        $config = true === $this->fromSetting('phpstanConfig') ? ["--configuration={$this->phpstanConfig}"] : [];
 
         return $this->tool(
             "{$this->binDir}/phpstan",
-            ['analyse', '--no-progress', ...$args],
+            ['analyse', '--no-progress', ...$config, ...$args],
             "{$this->phpstanConfig} exists but {$this->binDir}/phpstan does not: require phpstan/phpstan in require-dev.",
-        )->withMountedCache('/tmp/phpstan', core()->cacheVolume($cache));
+            $this->env->withMountedCache('/tmp/phpstan', core()->cacheVolume($cache)),
+        );
     }
 
     /**
@@ -500,21 +695,74 @@ final class Php
      */
     private function csFixerRun(array $args): Container
     {
+        $config = true === $this->fromSetting('csFixerConfig') ? ["--config={$this->csFixerConfig}"] : [];
+
         return $this->tool(
             "{$this->binDir}/php-cs-fixer",
-            ['fix', '--show-progress=none', '--using-cache=no', ...$args],
+            ['fix', '--show-progress=none', '--using-cache=no', ...$config, ...$args],
             "{$this->csFixerConfig} exists but {$this->binDir}/php-cs-fixer does not: require friendsofphp/php-cs-fixer in require-dev.",
+        );
+    }
+
+    /**
+     * @param list<string> $flags
+     */
+    private function rectorRun(array $flags): Container
+    {
+        $config = true === $this->fromSetting('rectorConfig') ? ["--config={$this->rectorConfig}"] : [];
+
+        return $this->tool(
+            "{$this->binDir}/rector",
+            ['process', ...$flags, '--no-progress-bar', ...$config, ...$this->rectorArgs],
+            "{$this->rectorConfig} exists but {$this->binDir}/rector does not: require rector/rector in require-dev.",
+        );
+    }
+
+    /**
+     * @param list<string> $command
+     */
+    private function magoRun(array $command): Container
+    {
+        $config = true === $this->fromSetting('magoConfig') ? ['--config', $this->magoConfig] : [];
+
+        return $this->tool(
+            "{$this->binDir}/mago",
+            [...$config, ...$command],
+            "{$this->magoConfig} exists but {$this->binDir}/mago does not: require " . self::MAGO_PACKAGE . ' in require-dev.',
         );
     }
 
     /**
      * @param list<string> $args
      */
-    private function tool(string $binary, array $args, string $missing): Container
+    private function tool(string $binary, array $args, string $missing, ?Container $env = null): Container
     {
         $guard = 'test -x ' . escapeshellarg($binary) . ' || { echo ' . escapeshellarg($missing) . ' >&2; exit 1; }; exec "$@"';
 
-        return $this->env->withExec(['sh', '-c', $guard, 'sh', $binary, ...$args]);
+        return ($env ?? $this->env)->withExec(['sh', '-c', $guard, 'sh', $binary, ...$args]);
+    }
+
+    /**
+     * @param list<string> $packages
+     */
+    private static function withGlobalPackages(Container $env, array $packages): Container
+    {
+        $env = $env->withEnvVariable('COMPOSER_HOME', self::COMPOSER_HOME);
+        $requires = [];
+        foreach ($packages as $package) {
+            [$name, $constraint] = array_pad(preg_split('/[:=\s]+/', trim($package), 2), 2, '');
+            $name = strtolower($name);
+            if ('' === $name) {
+                continue;
+            }
+
+            $env = $env->withExec(['composer', 'global', 'config', '--no-plugins', "allow-plugins.{$name}", 'true']);
+            $requires[] = '' === $constraint ? $name : "{$name}:{$constraint}";
+        }
+
+        return $env
+            ->withExec(['composer', 'global', 'require', '--no-progress', ...$requires])
+            ->withEnvVariable('PATH', self::COMPOSER_HOME . '/vendor/bin:${PATH}', expand: true);
     }
 
     /**
@@ -530,6 +778,33 @@ final class Php
         }
 
         return array_values($tools);
+    }
+
+    private static function knownDependencies(string $dependencies): Dependencies
+    {
+        return Dependencies::tryFrom(strtolower(trim($dependencies)))
+            ?? throw new InvalidArgumentException("Unknown dependencies setting: {$dependencies}. Known: LOCKED, LOWEST, HIGHEST.");
+    }
+
+    private static function knownStability(string $stability, Dependencies $dependencies): string
+    {
+        if ('' === $stability) {
+            return '';
+        }
+
+        foreach (self::STABILITIES as $known) {
+            if (0 !== strcasecmp($known, $stability)) {
+                continue;
+            }
+
+            if (Dependencies::Locked === $dependencies) {
+                throw new InvalidArgumentException('The minimumStability setting needs the dependencies setting LOWEST or HIGHEST: with LOCKED, composer.lock decides the versions.');
+            }
+
+            return $known;
+        }
+
+        throw new InvalidArgumentException("Unknown minimumStability setting: {$stability}. Known: " . implode(', ', self::STABILITIES) . '.');
     }
 
     /**
@@ -560,8 +835,56 @@ final class Php
         }
 
         $expected = implode(' or ', $configs);
+        $hint = $this->hint($tool);
 
-        throw new RuntimeException("{$tool} needs {$expected} in {$this->where()}, and none was found.");
+        throw new RuntimeException("{$tool} needs {$expected} in {$this->where()}, and none was found." . ('' === $hint ? '' : " {$hint}."));
+    }
+
+    private function fromSetting(string $setting): bool
+    {
+        return true === in_array($setting, $this->configSettings, true);
+    }
+
+    /**
+     * @param array<string, string> $configs
+     * @param list<string>          $candidates
+     * @param list<string>          $entries
+     */
+    private function configFile(array $configs, string $setting, array $candidates, array $entries): string
+    {
+        $path = trim($configs[$setting] ?? '');
+        if ('' === $path) {
+            return self::first($candidates, $entries);
+        }
+
+        $this->configSettings[] = $setting;
+
+        return $path;
+    }
+
+    private function hint(string $tool): string
+    {
+        foreach (self::TOOL_PACKAGES[$tool] ?? [] as $package) {
+            if (true === in_array($package, $this->requiredToolPackages, true)) {
+                return "{$package} is required, add a configuration file to run it";
+            }
+        }
+
+        return '';
+    }
+
+    // The fixed project against the installed one, relative to the directory where the CLI applies it.
+    private function changes(Container $fixed): Changeset
+    {
+        $prefix = $this->changesPrefix();
+        $after = $fixed->directory(self::WORKDIR)->filter(exclude: [$this->vendorDir]);
+        $before = $this->env->directory(self::WORKDIR)->filter(exclude: [$this->vendorDir]);
+        if ('' === $prefix) {
+            return $after->changes($before);
+        }
+
+        return core()->directory()->withDirectory($prefix, $after)
+            ->changes(core()->directory()->withDirectory($prefix, $before));
     }
 
     // Path of the project from the directory where the CLI applies a returned Changeset.
@@ -626,9 +949,19 @@ final class Php
     /**
      * @param list<string> $candidates
      */
-    private static function found(string $config, array $candidates): string
+    private function found(string $tool, string $config, array $candidates, string $setting): string
     {
-        return '' !== $config ? $config : 'not configured (no ' . implode(', ', $candidates) . ')';
+        if (true === $this->fromSetting($setting)) {
+            return "{$config} ({$setting} setting)";
+        }
+
+        if ('' !== $config) {
+            return $config;
+        }
+
+        $hint = $this->hint($tool);
+
+        return 'not configured (no ' . implode(', ', $candidates) . ')' . ('' === $hint ? '' : ": {$hint}");
     }
 
     private static function contents(Directory $project, string $path): ?string
