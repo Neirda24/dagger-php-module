@@ -4,7 +4,7 @@ This page describes the module as it is, then what changes when a feature it wai
 
 ## Today
 
-One module, `php`, exposes one object, `Php`. Its constructor reads the project's `composer.json` and the module settings, then builds the container: the PHP image, extensions, system packages, Composer, ini and environment, global Composer packages, the manifests, `composer install` or `composer update`, then the sources, the optimized autoloader and the `setup` commands. Each step is a layer, so a change to the sources reruns only the last three. When Composer picks the versions (`HIGHEST`, or `LOCKED` without `composer.lock`), the constructor first runs `composer update --no-install` with a value that changes at every run, and puts the hash of the lock it writes on the install: a new release reruns the install and the checks, and nothing else does. This relies on the engine running the constructor at every session, which it does because the constructor takes the `Workspace`; the checks are cached by the state of the object it returns.
+One module, `php`, exposes one object, `Php`. Its constructor reads the project's `composer.json` and the module settings, then builds the container: the PHP image, extensions, system packages, Composer, ini and environment, global Composer packages, the manifests, `composer install` or `composer update`, then the sources, the optimized autoloader and the `setup` commands. Each step is a layer, so a change to the sources reruns only the last three. The `services` are bound last. When Composer picks the versions (`HIGHEST`, or `LOCKED` without `composer.lock`), the constructor first runs `composer update --no-install` with a value that changes at every run, and puts the hash of the lock it writes on the install: a new release reruns the install and the checks, and nothing else does. This relies on the engine running the constructor at every session, which it does because the constructor takes the `Workspace`; the checks are cached by the state of the object it returns.
 
 | Role | Functions | Contract |
 |---|---|---|
@@ -48,8 +48,8 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 ### Lists of objects
 
 - Where: not reported. In `dagger/dagger` 1.0.0, `QueryBuilder::setArgument()` turns an object into its ID, but not the objects of a list, so `Container::withFiles()` fails with `object cannot be supported`.
-- Today: the manifests are copied with one `withFile()` each.
-- Once upstream: one `withFiles()` copies them in a single step.
+- Today: the manifests are copied with one `withFile()` each, and a PHP module that passes `services` to this one passes their IDs.
+- Once upstream: one `withFiles()` copies the manifests in a single step, and a PHP module passes the services themselves.
 
 ### Collections
 

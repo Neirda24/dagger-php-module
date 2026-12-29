@@ -39,6 +39,7 @@ final class Client
         ?array $globalPackages = [],
         ?PhpStability $minimumStability = null,
         ?array $setup = [],
+        ?array $services = null,
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);
@@ -115,6 +116,9 @@ final class Client
         }
         if (null !== $setup) {
         $innerQueryBuilder->setArgument('setup', $setup);
+        }
+        if (null !== $services) {
+        $innerQueryBuilder->setArgument('services', $services);
         }
         return new \Dagger\Clients\Php\Php($__client, (new \Dagger\GraphQl\QueryBuilderChain())->chain($innerQueryBuilder));
     }

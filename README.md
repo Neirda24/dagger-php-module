@@ -188,6 +188,7 @@ image         php:8.2-cli
 extensions    bcmath (composer.json or composer.lock), mbstring (composer.json or composer.lock)
 dependencies  locked (composer.lock)
 setup         none
+services      none
 phpunit       phpunit.xml.dist (function, not a check)
 checks        detected from configuration files
   composer-validate  composer.json
@@ -233,6 +234,7 @@ dagger module settings php version 8.4
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
 | `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install. Their binaries run when the project does not have the tool |
 | `setup` | list of strings | none | Shell commands to run in the project once it is installed, in order. See [Prepare the project](#prepare-the-project) |
+| `services` | list of services | none | Services that the checks, generators and functions reach by their hostname. Written in `dagger.toml` only: `dagger module settings` does not know a list of services. See [Services](#services) |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
 | `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
 | `exclude` | list of strings | none | Paths to leave out, on top of the defaults |
@@ -266,6 +268,57 @@ setup = [
 They run in the project directory, one after the other, once the dependencies, the sources and the autoloader are in place. Every check, generator and function starts from the result, `container` included. A command that fails fails them all, with its output. Each command is a shell line, so `&&` and `$VARIABLE` work.
 
 The commands run again when a file of the project changes, as they may read any of them.
+
+### Services
+
+Tests that need a database, or another server, take it from a module of your project:
+
+```shell
+dagger module install github.com/dagger/php-sdk@v1.9.0
+dagger module init php --name services
+```
+
+Replace the generated class in `.dagger/modules/services/src/Services.php`. `withHostname()` gives the name under which your project reaches the service, and `withExposedPort()` lets Dagger wait until the service answers:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace DaggerModule;
+
+use Dagger\Attribute\DaggerFunction;
+use Dagger\Attribute\DaggerObject;
+use Dagger\Service;
+
+use function Dagger\core;
+
+#[DaggerObject]
+final class Services
+{
+    #[DaggerFunction]
+    public function database(): Service
+    {
+        return core()->container()->from('postgres:17-alpine')
+            ->withEnvVariable('POSTGRES_USER', 'app')
+            ->withEnvVariable('POSTGRES_PASSWORD', 'app')
+            ->withExposedPort(5432)
+            ->asService(useEntrypoint: true)
+            ->withHostname('database');
+    }
+}
+```
+
+Run `dagger generate`, then add the service to `dagger.toml`, with the variable your project reads:
+
+```toml
+[modules.php.settings]
+environment = ["DATABASE_URL=postgresql://app:app@database:5432/app"]
+services = ["dag://#Services.database"]
+```
+
+- A service starts empty. The `setup` commands do not reach it: their result is cached, so what they write to a database would be missing from the next run. Create the schema where the tests start, such as the PHPUnit bootstrap.
+- The module that provides a service cannot take the container of `php` as well, as [your own checks](#add-your-own-checks) do: each would wait for the other, and Dagger stops with `recursive call detected`. Keep them in two modules.
 
 ### Private packages
 
@@ -512,7 +565,7 @@ $isClean = $php->csFixer()->stale()->pass();
 $fixes = $php->csFixer()->changeset();
 ```
 
-`pass()` returns a bool and `error()?->message()` the failure message. The settings of the module are named arguments of `Php::php()`.
+`pass()` returns a bool and `error()?->message()` the failure message. The settings of the module are named arguments of `Php::php()`. The PHP client cannot send a list of objects yet, so `services` takes IDs: `services: [$database->id()->getValue()]`.
 
 ## Performance
 
@@ -536,6 +589,7 @@ $fixes = $php->csFixer()->changeset();
 - `dagger check` does not run the tests: call `phpunit`.
 - There is no matrix setting: one run of `dagger check` is one row. See [the matrix recipes](#test-against-several-dependency-sets-or-php-versions).
 - `composer audit` is a function, not a check.
+- `setup` commands do not reach the services of the `services` setting.
 - The Mago checks and generator need network access the first time they run, to download the binary from GitHub.
 
 What the module waits for upstream, and how it uses each feature once it ships, is in [docs/architecture.md](docs/architecture.md).

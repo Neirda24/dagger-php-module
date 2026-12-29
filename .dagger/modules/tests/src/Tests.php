@@ -499,6 +499,28 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('The project container reaches a service of the services setting by its hostname, and info names it')]
+    public function reachesServices(): void
+    {
+        $web = core()->container()->from('php:8.4-cli')
+            ->withNewFile('/www/index.html', 'from the service')
+            ->withExposedPort(8000)
+            ->asService(args: ['php', '-S', '0.0.0.0:8000', '-t', '/www'])
+            ->withHostname('web');
+        // The PHP client does not turn the objects of a list into their ID.
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), services: [$web->id()->getValue()]);
+
+        $page = $php->container()->withExec(['php', '-r', 'echo file_get_contents("http://web:8000/");'])->stdout();
+        if ('from the service' !== $page) {
+            throw new RuntimeException("The container should read \"from the service\" on http://web:8000/, it read \"{$page}\"");
+        }
+
+        if (false === str_contains($php->info(), 'services      web')) {
+            throw new RuntimeException("info should name the web service, it says:\n{$php->info()}");
+        }
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('info names the Composer scripts that the install skips, until the setup setting is set')]
     public function hintsAtSkippedScripts(): void
     {

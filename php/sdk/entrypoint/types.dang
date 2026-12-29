@@ -99,6 +99,7 @@ type ModuleTypes {
             .withArg("globalPackages", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Composer packages to install globally before the project, as vendor/package, optionally followed by a constraint after :, = or a space. Their plugins are allowed", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("minimumStability", typeDef.withOptional(true).withEnum("Stability"), description: "minimum-stability for LOWEST and HIGHEST. Empty: the one of composer.json")
             .withArg("setup", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands to run in the project once it is installed, such as the build of a cache or of assets", defaultValue: ("[]" :: Dagger.JSON!))
+            .withArg("services", typeDef.withListOf(typeDef.withObject("Service")), description: "Services that the checks, generators and functions reach by their hostname, such as a database", defaultValue: ("[]" :: Dagger.JSON!))
         ),
       typeDef.withEnum("Dependencies", description: "How Composer installs the dependencies")
         .withEnumMember("Locked", value: "locked", description: "composer install")

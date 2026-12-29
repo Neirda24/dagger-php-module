@@ -15,6 +15,7 @@ use Dagger\Container;
 use Dagger\Directory;
 use Dagger\File;
 use Dagger\Secret;
+use Dagger\Service;
 use Dagger\Workspace;
 use InvalidArgumentException;
 use RuntimeException;
@@ -170,6 +171,10 @@ final class Php
     #[ListOfType('string')]
     private array $setup;
 
+    /** @var list<string> hostnames of the services setting */
+    #[ListOfType('string')]
+    private array $serviceNames = [];
+
     /** @var list<string> scripts of composer.json that --no-scripts skips */
     #[ListOfType('string')]
     private array $skippedScripts = [];
@@ -193,6 +198,7 @@ final class Php
      * @param list<string> $phpcsArgs
      * @param list<string> $globalPackages
      * @param list<string> $setup
+     * @param list<Service> $services
      */
     #[DaggerFunction]
     public function __construct(
@@ -258,6 +264,9 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Shell commands to run in the project once it is installed, such as the build of a cache or of assets')]
         array $setup = [],
+        #[ListOfType(Service::class)]
+        #[Doc('Services that the checks, generators and functions reach by their hostname, such as a database')]
+        array $services = [],
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
@@ -307,6 +316,13 @@ final class Php
         foreach ($setup as $command) {
             $this->env = $this->env->withExec(['sh', '-c', $command]);
         }
+
+        // After setup, whose layers are cached: what a command writes to a service would be missing from the next run.
+        foreach ($services as $service) {
+            $name = $service->hostname();
+            $this->serviceNames[] = $name;
+            $this->env = $this->env->withServiceBinding($name, $service);
+        }
     }
 
     #[DaggerFunction]
@@ -328,6 +344,7 @@ final class Php
             'extensions    ' . ([] === $extensions ? 'none to install' : implode(', ', $extensions)),
             "dependencies  {$this->dependencies->value} ({$lock})",
             'setup         ' . $this->describeSetup(),
+            'services      ' . ([] === $this->serviceNames ? 'none' : implode(', ', $this->serviceNames)),
             'phpunit       ' . ('' === $this->phpunitConfig ? 'no PHPUnit configuration' : "{$this->phpunitConfig} (function, not a check)"),
             "checks        {$tools}",
             '  composer-validate  ' . (true === $this->hasComposerJson ? 'composer.json' : 'no composer.json'),
