@@ -79,6 +79,8 @@ final class Php
 
     private string $report;
 
+    private string $phpstanCacheKey;
+
     private Container $env;
 
     /**
@@ -211,7 +213,9 @@ final class Php
             flags: $installFlags,
             mago: true === isset($configs['mago']),
         );
-        $env = ProjectContainer::withProjectTools($env, $composer, "{$composer->name()} {$this->root}", $setup);
+        $env = ProjectContainer::withProjectTools($env, $composer, $setup);
+        // What tells the rows of a matrix apart, as PHPStan discards the cache of another PHP version or configuration.
+        $this->phpstanCacheKey = implode(' ', [$composer->name(), $this->root, $this->phpVersion, $dependencies->value, $minimumStability?->value, ...$environment, ...$phpstanArgs]);
 
         // After setup, whose layers are cached: what a command writes to a service would be missing from the next run.
         $hostnames = [];
@@ -351,7 +355,10 @@ final class Php
         #[Doc('Arguments of this run, instead of those of the phpstanArgs setting')]
         array $args = [],
     ): void {
-        $this->run('phpstan', ['phpstan', 'analyse', '--no-progress'], $args, $this->phpstanArgs)?->sync();
+        $args = self::args($args, $this->phpstanArgs);
+        if (true === $this->runs('phpstan', $args)) {
+            ProjectContainer::withPhpstanCache($this->env, $this->phpstanCacheKey)->withExec(['phpstan', 'analyse', '--no-progress', ...$args])->sync();
+        }
     }
 
     #[DaggerFunction]
@@ -359,7 +366,7 @@ final class Php
     public function phpstanBaseline(): File
     {
         // At the root of the project: the paths of a baseline are relative to its directory.
-        return $this->env
+        return ProjectContainer::withPhpstanCache($this->env, $this->phpstanCacheKey)
             ->withExec(['phpstan', 'analyse', '--no-progress', ...$this->phpstanArgs, '--generate-baseline=phpstan-baseline.neon', '--allow-empty-baseline'])
             ->file('phpstan-baseline.neon');
     }

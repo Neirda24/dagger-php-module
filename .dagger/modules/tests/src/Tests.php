@@ -14,7 +14,9 @@ use Dagger\Clients\Php\Client as PhpModule;
 use Dagger\Clients\Php\Php;
 use Dagger\Clients\Php\PhpDependencies;
 use Dagger\Clients\Php\PhpStability;
+use Dagger\Container;
 use Dagger\Directory;
+use Dagger\File;
 use Dagger\Workspace;
 use GraphQL\Exception\QueryError;
 use RuntimeException;
@@ -30,6 +32,7 @@ use function json_encode;
 use function random_bytes;
 use function str_contains;
 use function str_starts_with;
+use function trim;
 use function version_compare;
 
 #[DaggerObject]
@@ -397,6 +400,53 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('PHPStan runs on two checkouts of a project wait for each other, as they share one cache')]
+    public function locksThePhpstanCache(): void
+    {
+        $base = self::fakePhpstan('flock --nonblock /tmp/phpstan/lock sleep 3 || { echo another run uses the cache >&2; exit 1; }');
+        $baseline = fn (string $checkout): File => PhpModule::php(
+            ws: $this->ws,
+            source: self::project(['name' => 'acme/phpstan-lock'])->withNewFile('checkout.txt', $checkout),
+            base: $base,
+        )->phpstanBaseline();
+
+        // The exec needs both files, so the engine makes them at the same time.
+        core()->container()->from('alpine:3')
+            ->withMountedFile('/first', $baseline('first'))
+            ->withMountedFile('/second', $baseline('second'))
+            ->withExec(['true'])
+            ->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('PHPStan finds the cache of its last run, not the one of another environment, and no other tool mounts it')]
+    public function keepsOnePhpstanCachePerEnvironment(): void
+    {
+        // Its baseline is what the last run on this cache left there.
+        $base = self::fakePhpstan('touch /tmp/phpstan/name; cp /tmp/phpstan/name phpstan-baseline.neon; echo "$NAME" >/tmp/phpstan/name');
+        $source = self::project(['name' => 'acme/phpstan-environments']);
+        $last = fn (string $name, string $run): string => trim(PhpModule::php(
+            ws: $this->ws,
+            source: $source->withNewFile('run.txt', $run),
+            base: $base,
+            environment: ["NAME={$name}"],
+        )->phpstanBaseline()->contents());
+
+        $last('one', 'first');
+        $other = $last('two', 'first');
+        if ('one' === $other) {
+            throw new RuntimeException('An environment should not find the PHPStan cache of another one');
+        }
+
+        $own = $last('one', 'second');
+        if ('one' !== $own) {
+            throw new RuntimeException("PHPStan should find the cache of its last run, it found \"{$own}\"");
+        }
+
+        PhpModule::php(ws: $this->ws, source: $source, base: $base)->container()->withExec(['test', '!', '-e', '/tmp/phpstan'])->sync();
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('minimumStability dev keeps stable versions with HIGHEST, passes composer-validate, and needs LOWEST or HIGHEST')]
     public function appliesMinimumStability(): void
     {
@@ -642,6 +692,12 @@ final class Tests
         }
 
         throw new RuntimeException("{$name} should fail on a failing test, it passed");
+    }
+
+    private static function fakePhpstan(string $script): Container
+    {
+        return core()->container()->from('php:8.4-cli')
+            ->withNewFile('/usr/local/bin/phpstan', "#!/bin/sh\ntouch phpstan-baseline.neon\n{$script}\n", permissions: 0o755);
     }
 
     private static function publish(CacheVolume $releases, string $version): void

@@ -327,6 +327,7 @@ The PHP client cannot send a list of objects yet: `services` takes IDs, `[$datab
 ## Good to know
 
 - **Cache.** A check runs again when a file or a setting of the project changes: `exclude = ["docs", "*.md"]` keeps the documentation from counting. The dependencies install before the sources arrive, so editing a source file does not reinstall them.
+- **PHPStan cache.** `phpstan` and `phpstan-baseline` keep PHPStan's result cache from one run to the next, one for each `version`, `dependencies`, `minimumStability`, `environment` and `phpstanArgs`. Two runs on the same cache, such as two checkouts of the project, wait for each other. PHPStan run from `commands` or `container` starts without it.
 - **New releases.** With `HIGHEST`, `LOWEST`, or no `composer.lock`, the module asks Composer at every run which versions it would install, and installs again when the answer changes.
 - **Cold start.** A CI job on a new engine pulls the images and compiles the extensions, about a minute with `intl` and `zip`. Put several commands in one job, or point `base` at an image that has the extensions.
 - **Generators.** Run them from the root of the project, or above: Dagger applies no change above the current directory, so from elsewhere a generator that has changes to apply fails and says where to go. When two of them change the same file, `dagger generate` refuses to merge: run one at a time.

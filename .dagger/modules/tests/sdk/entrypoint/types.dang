@@ -110,6 +110,16 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("locksThePhpstanCache", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("PHPStan runs on two checkouts of a project wait for each other, as they share one cache")
+            .withCheck
+        )
+        .withFunction(
+          function("keepsOnePhpstanCachePerEnvironment", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("PHPStan finds the cache of its last run, not the one of another environment, and no other tool mounts it")
+            .withCheck
+        )
+        .withFunction(
           function("appliesMinimumStability", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("minimumStability dev keeps stable versions with HIGHEST, passes composer-validate, and needs LOWEST or HIGHEST")
             .withCheck

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DaggerModule;
 
+use Dagger\CacheSharingMode;
 use Dagger\Container;
 use Dagger\Directory;
 use GraphQL\Exception\QueryError;
@@ -151,18 +152,22 @@ final class ProjectContainer
     /**
      * @param list<string> $setup
      */
-    public static function withProjectTools(Container $env, ComposerProject $composer, string $cacheKey, array $setup): Container
+    public static function withProjectTools(Container $env, ComposerProject $composer, array $setup): Container
     {
         // The tools of the project come first, then those of globalPackages, then those of the image.
         $path = self::WORKDIR . "/{$composer->binDir()}:" . self::COMPOSER_HOME . '/vendor/bin:${PATH}';
-        $env = $env
-            ->withEnvVariable('PATH', $path, expand: true)
-            ->withMountedCache('/tmp/phpstan', core()->cacheVolume('dagger-php-phpstan-' . hash('xxh3', $cacheKey)));
+        $env = $env->withEnvVariable('PATH', $path, expand: true);
         foreach ($setup as $command) {
             $env = $env->withExec(['sh', '-c', $command]);
         }
 
         return $env;
+    }
+
+    /** Locked, as two PHPStan runs on one cache fail at random, and apart from the other layers, where every tool would wait for the lock. */
+    public static function withPhpstanCache(Container $env, string $key): Container
+    {
+        return $env->withMountedCache('/tmp/phpstan', core()->cacheVolume('dagger-php-phpstan-' . hash('xxh3', $key)), sharing: CacheSharingMode::LOCKED);
     }
 
     /**
