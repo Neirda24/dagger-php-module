@@ -97,28 +97,28 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     /**
      * Fix the code style with PHP-CS-Fixer, when .php-cs-fixer.php or .php-cs-fixer.dist.php exists or the csFixerConfig setting names a file
      */
-    public function csFixer(): \Dagger\Changeset
+    public function csFixer(): \Dagger\Generator
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('csFixer');
-        return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+        return new \Dagger\Generator($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
     /**
      * Refactor the code with Rector, when rector.php or rector.dist.php exists or the rectorConfig setting names a file. Arguments come from the rectorArgs setting
      */
-    public function rector(): \Dagger\Changeset
+    public function rector(): \Dagger\Generator
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('rector');
-        return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+        return new \Dagger\Generator($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
     /**
      * Format the code with Mago, when mago.toml or another Mago configuration file exists or the magoConfig setting names one
      */
-    public function magoFormat(): \Dagger\Changeset
+    public function magoFormat(): \Dagger\Generator
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('magoFormat');
-        return new \Dagger\Changeset($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+        return new \Dagger\Generator($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
     /**

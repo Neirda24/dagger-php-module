@@ -83,7 +83,7 @@ type ModuleTypes {
             .withArg("packages", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "System packages to install", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("ini", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "php.ini directives, as key=value", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("environment", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Environment variables, as KEY=VALUE", defaultValue: ("[]" :: Dagger.JSON!))
-            .withArg("dependencies", typeDef.withKind(TypeDefKind.STRING_KIND), description: "How Composer installs the dependencies, in any case: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable", defaultValue: ("\"LOCKED\"" :: Dagger.JSON!))
+            .withArg("dependencies", typeDef.withEnum("Dependencies"), description: "How Composer installs the dependencies: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable", defaultValue: ("\"Locked\"" :: Dagger.JSON!))
             .withArg("installFlags", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Extra flags for composer install or composer update", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("composerAuth", typeDef.withOptional(true).withObject("Secret"), description: "Value of COMPOSER_AUTH, for private packages")
             .withArg("tools", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Checks and generators to run: composer-validate, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails", defaultValue: ("[]" :: Dagger.JSON!))
@@ -97,8 +97,18 @@ type ModuleTypes {
             .withArg("phpcsConfig", typeDef.withKind(TypeDefKind.STRING_KIND), description: "PHP_CodeSniffer ruleset, relative to the project. Empty: .phpcs.xml, phpcs.xml, .phpcs.xml.dist or phpcs.xml.dist", defaultValue: ("\"\"" :: Dagger.JSON!))
             .withArg("magoConfig", typeDef.withKind(TypeDefKind.STRING_KIND), description: "Mago configuration file, relative to the project. Empty: mago.toml or another name Mago reads", defaultValue: ("\"\"" :: Dagger.JSON!))
             .withArg("globalPackages", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Composer packages to install globally before the project, as vendor/package, optionally followed by a constraint after :, = or a space. Their plugins are allowed", defaultValue: ("[]" :: Dagger.JSON!))
-            .withArg("minimumStability", typeDef.withKind(TypeDefKind.STRING_KIND), description: "minimum-stability for LOWEST and HIGHEST: stable, RC, beta, alpha or dev. Empty: the one of composer.json", defaultValue: ("\"\"" :: Dagger.JSON!))
+            .withArg("minimumStability", typeDef.withOptional(true).withEnum("Stability"), description: "minimum-stability for LOWEST and HIGHEST. Empty: the one of composer.json")
         ),
+      typeDef.withEnum("Dependencies", description: "How Composer installs the dependencies")
+        .withEnumMember("Locked", value: "locked", description: "composer install")
+        .withEnumMember("Lowest", value: "lowest", description: "composer update --prefer-lowest --prefer-stable")
+        .withEnumMember("Highest", value: "highest", description: "composer update --prefer-stable"),
+      typeDef.withEnum("Stability", description: "A Composer minimum-stability")
+        .withEnumMember("Stable", value: "stable")
+        .withEnumMember("Rc", value: "RC")
+        .withEnumMember("Beta", value: "beta")
+        .withEnumMember("Alpha", value: "alpha")
+        .withEnumMember("Dev", value: "dev"),
     ]
   }
 }

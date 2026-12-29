@@ -9,10 +9,11 @@ use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
 use Dagger\Attribute\Doc;
 use Dagger\CacheVolume;
-use Dagger\Changeset;
 use Dagger\Check as CheckResult;
 use Dagger\Clients\Php\Client as PhpModule;
 use Dagger\Clients\Php\Php;
+use Dagger\Clients\Php\PhpDependencies;
+use Dagger\Clients\Php\PhpStability;
 use Dagger\Directory;
 use Dagger\Workspace;
 use GraphQL\Exception\QueryError;
@@ -20,7 +21,6 @@ use RuntimeException;
 use Throwable;
 
 use function Dagger\core;
-use function array_merge;
 use function bin2hex;
 use function implode;
 use function in_array;
@@ -36,6 +36,9 @@ use function version_compare;
 #[Doc('Tests of the php module, run against the fixtures in tests/fixtures')]
 final class Tests
 {
+    // The message of a generator's stale check that has changes to apply.
+    private const STALE = 'generated files are not up to date';
+
     private Workspace $ws;
 
     #[DaggerFunction]
@@ -114,7 +117,7 @@ final class Tests
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
         self::assertPasses($php->phpstan(), 'phpstan');
-        self::assertNoChanges($php->csFixer(), 'cs-fixer');
+        self::assertPasses($php->csFixer()->stale(), 'cs-fixer');
         $php->phpunit()->sync();
     }
 
@@ -149,8 +152,8 @@ final class Tests
         self::assertPasses($php->phpcs(), 'phpcs');
         self::assertPasses($php->magoLint(), 'mago-lint');
         self::assertPasses($php->magoAnalyze(), 'mago-analyze');
-        self::assertNoChanges($php->rector(), 'rector');
-        self::assertNoChanges($php->magoFormat(), 'mago-format');
+        self::assertPasses($php->rector()->stale(), 'rector');
+        self::assertPasses($php->magoFormat()->stale(), 'mago-format');
     }
 
     #[DaggerFunction, Check]
@@ -162,10 +165,10 @@ final class Tests
         self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs');
         self::assertFails($php->magoLint(), 'no-empty', 'mago-lint');
         self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze');
-        self::assertChanges($php->csFixer(), 'cs-fixer');
-        self::assertChanges($php->magoFormat(), 'mago-format');
+        self::assertFails($php->csFixer()->stale(), self::STALE, 'cs-fixer');
+        self::assertFails($php->magoFormat()->stale(), self::STALE, 'mago-format');
 
-        $modified = $php->rector()->modifiedPaths();
+        $modified = $php->rector()->changeset()->modifiedPaths();
         if (['src/DeadCode.php'] !== $modified) {
             throw new RuntimeException('rector should modify src/DeadCode.php only, it modified: ' . implode(', ', $modified));
         }
@@ -178,7 +181,7 @@ final class Tests
         $failing = $this->fixture('failing');
         $source = $failing->withoutFile('rector.php')->withFile('rector.dist.php', $failing->file('rector.php'));
 
-        $modified = PhpModule::php(ws: $this->ws, source: $source)->rector()->modifiedPaths();
+        $modified = PhpModule::php(ws: $this->ws, source: $source)->rector()->changeset()->modifiedPaths();
         if (['src/DeadCode.php'] !== $modified) {
             throw new RuntimeException('rector with rector.dist.php should modify src/DeadCode.php, it modified: ' . implode(', ', $modified));
         }
@@ -195,9 +198,9 @@ final class Tests
         self::assertPasses($php->phpcs(), 'phpcs');
         self::assertPasses($php->magoLint(), 'mago-lint');
         self::assertPasses($php->magoAnalyze(), 'mago-analyze');
-        self::assertNoChanges($php->csFixer(), 'cs-fixer');
-        self::assertNoChanges($php->rector(), 'rector');
-        self::assertNoChanges($php->magoFormat(), 'mago-format');
+        self::assertPasses($php->csFixer()->stale(), 'cs-fixer');
+        self::assertPasses($php->rector()->stale(), 'rector');
+        self::assertPasses($php->magoFormat()->stale(), 'mago-format');
     }
 
     #[DaggerFunction, Check]
@@ -235,13 +238,13 @@ final class Tests
         self::assertFails($php->phpstan(), 'phpstan needs', 'phpstan');
 
         $phpcs = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), tools: ['phpcs']);
-        self::assertNoChanges($phpcs->csFixer(), 'cs-fixer left out of tools');
-        self::assertNoChanges($phpcs->rector(), 'rector left out of tools');
-        self::assertNoChanges($phpcs->magoFormat(), 'mago-format left out of tools');
+        self::assertPasses($phpcs->csFixer()->stale(), 'cs-fixer left out of tools');
+        self::assertPasses($phpcs->rector()->stale(), 'rector left out of tools');
+        self::assertPasses($phpcs->magoFormat()->stale(), 'mago-format left out of tools');
 
         $rector = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['rector', 'mago-format']);
-        self::assertGeneratorFails($rector->rector(), 'rector needs rector.php', 'rector');
-        self::assertGeneratorFails($rector->magoFormat(), 'mago-format needs mago.toml', 'mago-format');
+        self::assertFails($rector->rector()->stale(), 'rector needs rector.php', 'rector');
+        self::assertFails($rector->magoFormat()->stale(), 'mago-format needs mago.toml', 'mago-format');
         self::assertPasses($rector->magoLint(), 'mago-lint');
 
         $typo = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['php-stan']);
@@ -283,12 +286,12 @@ final class Tests
             ->withFile('mago-ci.toml', $failing->file('mago.toml'));
         $php = PhpModule::php(ws: $this->ws, source: $source, rectorConfig: 'rector-ci.php', phpcsConfig: 'phpcs-ci.xml', magoConfig: 'mago-ci.toml');
 
-        self::assertChanges($php->rector(), 'rector with rectorConfig');
+        self::assertFails($php->rector()->stale(), self::STALE, 'rector with rectorConfig');
         self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs with phpcsConfig');
         self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze with magoConfig');
 
         $csFixer = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), csFixerConfig: 'missing-cs.php');
-        self::assertGeneratorFails($csFixer->csFixer(), 'missing-cs.php', 'cs-fixer with a missing csFixerConfig');
+        self::assertFails($csFixer->csFixer()->stale(), 'missing-cs.php', 'cs-fixer with a missing csFixerConfig');
     }
 
     #[DaggerFunction, Check]
@@ -318,7 +321,7 @@ final class Tests
             ws: $this->ws,
             source: self::project(['name' => 'acme/app', 'require' => ['php' => '^8.2', 'symfony/console' => '^6.4 || ^7.0']]),
             environment: ['SYMFONY_REQUIRE=6.4.*'],
-            dependencies: 'HIGHEST',
+            dependencies: PhpDependencies::HIGHEST,
             globalPackages: ['symfony/flex=^2.0'],
         );
 
@@ -333,7 +336,7 @@ final class Tests
     public function appliesMinimumStability(): void
     {
         $source = self::project(['name' => 'acme/app', 'description' => 'Test project', 'require' => ['php' => '^8.2', 'psr/log' => '^3.0']]);
-        $php = PhpModule::php(ws: $this->ws, source: $source, dependencies: 'HIGHEST', minimumStability: 'dev');
+        $php = PhpModule::php(ws: $this->ws, source: $source, dependencies: PhpDependencies::HIGHEST, minimumStability: PhpStability::DEV);
 
         $installed = self::installedVersion($php, 'psr/log');
         if (true === str_contains($installed, 'dev')) {
@@ -347,26 +350,8 @@ final class Tests
 
         self::assertPasses($php->composerValidate(), 'composer-validate with minimumStability dev');
 
-        $locked = PhpModule::php(ws: $this->ws, source: $source, minimumStability: 'dev');
+        $locked = PhpModule::php(ws: $this->ws, source: $source, minimumStability: PhpStability::DEV);
         self::assertFails($locked->composerValidate(), 'needs the dependencies setting LOWEST or HIGHEST', 'minimumStability with LOCKED');
-
-        $unknown = PhpModule::php(ws: $this->ws, source: $source, dependencies: 'HIGHEST', minimumStability: 'nightly');
-        self::assertFails($unknown->composerValidate(), 'Unknown minimumStability setting: nightly', 'minimumStability nightly');
-    }
-
-    #[DaggerFunction, Check]
-    #[Doc('The dependencies setting takes LOCKED, LOWEST or HIGHEST in any case, and another value fails every check')]
-    public function parsesDependencies(): void
-    {
-        foreach (['lowest' => 'lowest', 'Highest' => 'highest', 'LOCKED' => 'locked'] as $setting => $expected) {
-            $info = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), dependencies: $setting)->info();
-            if (false === str_contains($info, "dependencies  {$expected} ")) {
-                throw new RuntimeException("dependencies {$setting} should read as {$expected}, info says:\n{$info}");
-            }
-        }
-
-        $unknown = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), dependencies: 'newest');
-        self::assertFails($unknown->composerValidate(), 'Unknown dependencies setting: newest. Known: LOCKED, LOWEST, HIGHEST.', 'dependencies newest');
     }
 
     #[DaggerFunction, Check]
@@ -382,7 +367,7 @@ final class Tests
     #[Doc('The LOWEST dependencies setting installs older versions than composer.lock')]
     public function installsLowestDependencies(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), dependencies: 'LOWEST');
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), dependencies: PhpDependencies::LOWEST);
         $installed = self::installedVersion($php, 'phpunit/phpunit');
 
         // composer.lock of the fixture holds 11.5.58; the lowest version without a security advisory is older.
@@ -407,11 +392,11 @@ final class Tests
         $base = core()->container()->from('php:8.4-cli')->withMountedCache('/releases', $releases);
 
         self::publish($releases, '1.0.0');
-        $first = PhpModule::php(ws: $this->ws, source: $source, base: $base, dependencies: 'HIGHEST');
+        $first = PhpModule::php(ws: $this->ws, source: $source, base: $base, dependencies: PhpDependencies::HIGHEST);
         self::assertInstalled($first, 'acme/lib', '1.0.0', 'HIGHEST');
 
         self::publish($releases, '1.1.0');
-        $second = PhpModule::php(ws: $this->ws, source: $source, base: $base, dependencies: 'HIGHEST', phpstanArgs: ['--memory-limit=1G']);
+        $second = PhpModule::php(ws: $this->ws, source: $source, base: $base, dependencies: PhpDependencies::HIGHEST, phpstanArgs: ['--memory-limit=1G']);
         self::assertInstalled($second, 'acme/lib', '1.1.0', 'HIGHEST after a release');
 
         self::publish($releases, '1.2.0');
@@ -471,46 +456,6 @@ final class Tests
         if (false === str_contains($failure, $expected)) {
             throw new RuntimeException("{$name} should fail with \"{$expected}\", it failed with: {$failure}");
         }
-    }
-
-    private static function assertNoChanges(Changeset $changes, string $name): void
-    {
-        $paths = self::changedPaths($changes);
-        if ([] !== $paths) {
-            throw new RuntimeException("{$name} should change nothing, it changed: " . implode(', ', $paths));
-        }
-    }
-
-    private static function assertChanges(Changeset $changes, string $name): void
-    {
-        if ([] === self::changedPaths($changes)) {
-            throw new RuntimeException("{$name} should change a file, it changed nothing");
-        }
-    }
-
-    private static function assertGeneratorFails(Changeset $changes, string $expected, string $name): void
-    {
-        try {
-            $changes->isEmpty();
-        } catch (QueryError $error) {
-            $extensions = $error->getErrorDetails()['extensions'] ?? [];
-            $failure = implode("\n", [$error->getMessage(), (string) ($extensions['stdout'] ?? ''), (string) ($extensions['stderr'] ?? '')]);
-            if (false === str_contains($failure, $expected)) {
-                throw new RuntimeException("{$name} should fail with \"{$expected}\", it failed with: {$failure}");
-            }
-
-            return;
-        }
-
-        throw new RuntimeException("{$name} should fail, it succeeded");
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function changedPaths(Changeset $changes): array
-    {
-        return array_merge($changes->addedPaths(), $changes->modifiedPaths(), $changes->removedPaths());
     }
 
     private static function publish(CacheVolume $releases, string $version): void

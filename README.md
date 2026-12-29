@@ -4,10 +4,10 @@ The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSn
 
 ## Requirements
 
-The module runs on the Dagger CLI v1.0.0-beta.32, the version its CI uses. Dagger 1.0 is in beta: the `latest` install channel still serves 0.21.x, which cannot load this module.
+The module needs the Dagger CLI v1.0.0 or later.
 
 ```shell
-curl -fsSL https://dl.dagger.io/dagger/install.sh | DAGGER_VERSION=v1.0.0-beta.32 sh
+curl -fsSL https://dl.dagger.io/dagger/install.sh | sh
 ```
 
 ## Add it to your workspace
@@ -26,9 +26,11 @@ Run these commands from the root of your project, next to `composer.json`.
 dagger api call php info          # what the module found and what each check and generator will run
 dagger check -l                   # list the checks
 dagger check                      # run every check
+dagger check --since=main         # run the checks that your changes since main affect
 dagger check -i                   # run the checks, open an interactive shell where one fails
 dagger generate                   # apply the PHP-CS-Fixer, Rector and Mago format fixes, after a preview
 dagger api call php phpunit       # run the tests
+dagger shell php/container        # open a shell in the project container
 ```
 
 `info` runs no tool. Start with it when a check or a generator does not do what you expect.
@@ -118,14 +120,14 @@ dagger api call php phpunit stdout                             # prints PHPUnit'
 dagger api call php phpunit --args=--filter,CalculatorTest stdout
 ```
 
-`phpunit terminal` opens no shell when a test fails. To debug, open one with `dagger api call php container terminal` and run `vendor/bin/phpunit` by hand.
+`phpunit terminal` opens no shell when a test fails. To debug, open one with `dagger shell php/container` and run `vendor/bin/phpunit` by hand.
 
 `dagger api call php phpunit` runs the tests and exits with an error when one fails; it needs no trailing `sync` or `stdout`. It requires no PHPUnit configuration file, so a path in `--args` works without one. In GitHub Actions:
 
 ```yaml
 - uses: dagger/dagger-for-github@v8.4.1
   with:
-    version: v1.0.0-beta.32
+    version: v1.0.0
     verb: call
     args: php phpunit stdout
 ```
@@ -137,7 +139,7 @@ These are neither checks nor generators. They run on demand.
 | Command | What it does |
 | --- | --- |
 | `dagger api call php info` | Prints what the module detected and what each check and generator will run |
-| `dagger api call php container terminal` | Opens a shell in the project container, with PHP, the extensions and the dependencies installed |
+| `dagger shell php/container` | Opens a shell in the project container, with PHP, the extensions and the dependencies installed. `-c` runs one command instead |
 | `dagger api call php phpunit --args=--filter,CalculatorTest stdout` | Runs PHPUnit with these arguments |
 | `dagger api call php coverage export --path=coverage` | Runs PHPUnit with coverage and exports the HTML report and `clover.xml`. Needs `pcov` or `xdebug` in `extensions` |
 | `dagger api call php phpstan-baseline export --path=phpstan-baseline.neon` | Generates a PHPStan baseline of the current errors |
@@ -213,8 +215,8 @@ dagger module settings php version 8.4
 | `packages` | list of strings | none | System packages to install |
 | `ini` | list of strings | none | php.ini directives, as `key=value`. `memory_limit=-1` is always set |
 | `environment` | list of strings | none | Environment variables, as `KEY=VALUE` |
-| `dependencies` | string | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable`. The case does not matter. Another value fails every check |
-| `minimumStability` | string | the one of `composer.json` | `stable`, `RC`, `beta`, `alpha` or `dev`, set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
+| `dependencies` | `LOCKED`, `LOWEST` or `HIGHEST` | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable`. The case does not matter |
+| `minimumStability` | `STABLE`, `RC`, `BETA`, `ALPHA` or `DEV` | the one of `composer.json` | Set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
 | `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
@@ -228,6 +230,8 @@ dagger module settings php version 8.4
 | `phpstanArgs` | list of strings | none | Arguments added to every PHPStan run, including `phpstan-baseline` |
 | `rectorArgs` | list of strings | none | Arguments added to every Rector run |
 | `phpcsArgs` | list of strings | none | Arguments added to every PHP_CodeSniffer run |
+
+A setting that is not a container, a directory or a secret can read an environment variable: `version = "env://PHP_VERSION"`. When the variable is not set, the default applies. A list takes its values separated by commas.
 
 `source` is a setting too, as `dagger module settings php` shows. It takes a directory, as a path or a `dag://` address, and exists for a calling module that passes the project as a directory (see [Use it from another module](#use-it-from-another-module)). In `dagger.toml`, set `path` instead: it tells the module where the project is in the workspace, which `info` shows and the generators need to write their changes in the right place.
 
@@ -270,7 +274,44 @@ dagger api call --env lowest php phpunit
 
 Dagger caches a check with no expiry, and the package registry is not one of its inputs. When Composer picks the versions, with `HIGHEST` or with `LOCKED` and no `composer.lock` (a library that ignores its lock), the module asks Composer at every run which versions it would install, with `composer update --no-install`. A release published since the last run changes the answer, and the install and the checks run again; the same answer keeps them cached. `LOWEST` picks the same versions at every run and asks nothing.
 
-There is no built-in matrix setting: one environment is one row of the matrix. The recipe below tests a Symfony bundle against several Symfony versions. `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version during `composer update`. The bundle keeps its PHPStan configuration in `phpstan.dist.neon`, which the module finds by itself. `phpstan-6.4.dist.neon` includes it and ignores the errors that only Symfony 6.4 reports, so the `sf64` row names it with `phpstanConfig`. A row for a Symfony version without a stable release adds `minimumStability = "dev"`, as `sf81-dev` does.
+### A matrix from environment variables
+
+When the rows differ in a few values, read them from the environment. Without the variables, the module uses its defaults, so `dagger check` keeps working on your machine.
+
+```toml
+[modules.php.settings]
+version = "env://PHP_VERSION"
+dependencies = "env://COMPOSER_DEPENDENCIES"
+```
+
+```shell
+PHP_VERSION=8.5 COMPOSER_DEPENDENCIES=LOWEST dagger check
+```
+
+```yaml
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3', '8.4', '8.5']
+        dependencies: [LOWEST, HIGHEST]
+    env:
+      PHP_VERSION: ${{ matrix.php }}
+      COMPOSER_DEPENDENCIES: ${{ matrix.dependencies }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0
+          verb: check
+      - run: dagger api call php phpunit stdout
+```
+
+### A matrix of named environments
+
+When the rows differ in many settings, or when you want to run one by its name, write one environment per row. The recipe below tests a Symfony bundle against several Symfony versions. `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version during `composer update`. The bundle keeps its PHPStan configuration in `phpstan.dist.neon`, which the module finds by itself. `phpstan-6.4.dist.neon` includes it and ignores the errors that only Symfony 6.4 reports, so the `sf64` row names it with `phpstanConfig`. A row for a Symfony version without a stable release adds `minimumStability = "dev"`, as `sf81-dev` does.
 
 ```toml
 [env.sf64.modules.php.settings]
@@ -316,13 +357,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dagger/dagger-for-github@v8.4.1
         with:
-          version: v1.0.0-beta.32
+          version: v1.0.0
           verb: check
           args: --env ${{ matrix.env }}
       - run: dagger api call --env ${{ matrix.env }} php phpunit stdout
 ```
 
-To test several PHP versions without an environment, install the module once per version, under different names, with a different `version` setting each.
+To run several PHP versions in one `dagger check`, install the module once per version, under different names, with a different `version` setting each.
 
 ```shell
 dagger module install github.com/Neirda24/dagger-php-module/php@main --name php84
@@ -371,6 +412,10 @@ $check = Php::php(ws: $ws)->phpstan();
 if (false === $check->pass()) {
     throw new RuntimeException($check->error()?->message() ?? 'phpstan failed');
 }
+
+// A generator has a stale check, and a changeset to read or apply.
+$isClean = $php->csFixer()->stale()->pass();
+$fixes = $php->csFixer()->changeset();
 ```
 
 `pass()` returns a bool and `error()?->message()` the failure message. The settings of the module are named arguments of `Php::php()`.
@@ -379,6 +424,7 @@ if (false === $check->pass()) {
 
 - The module reads `composer.json` and `composer.lock` once, when it loads. With `HIGHEST`, or with `LOCKED` and no `composer.lock`, it also runs `composer update --no-install` at every run, which takes about a second on a small project. Nothing else runs until a check or a function asks for a result.
 - Dependencies install from the manifests alone, before the sources are copied. Editing a source file keeps the `composer install` layer cached. A project with a `path` repository is the exception: Composer needs those directories, so the whole project goes in before the install. The `globalPackages` layer comes before the manifests, so editing them keeps it cached too.
+- `dagger check --since=main` and `dagger check --uncommitted` run only the checks that a change affects. The module reads one project, so a change outside it runs none of its checks, and a change to any file of the project runs them all.
 - The Composer cache is a Dagger cache volume, shared by every project. PHPStan has its own cache volume per project.
 - The Composer package of Mago downloads the `mago` binary (about 11 MB) the first time it runs. When Mago can run, the build runs `mago --version` after the install and before the sources, with an autoloader of the dependencies alone, so the two Mago checks and the Mago generator share one download and editing a source file keeps it cached.
 - A check or generator with no configuration file returns without running anything. It still starts the module's PHP process, which adds about 0.1 to 0.2 seconds next to the checks that run.
@@ -391,7 +437,7 @@ if (false === $check->pass()) {
 - A check with nothing to run passes, and a generator with nothing to run changes nothing. Use `info` and the `tools` setting to see and enforce what runs.
 - `dagger generate` refuses two generators that change the same file: run them one at a time.
 - `dagger check` does not run the tests: call `phpunit`.
-- There is no matrix setting. See the section above.
+- There is no matrix setting: one run of `dagger check` is one row. See [the matrix recipes](#test-against-several-dependency-sets-or-php-versions).
 - `composer audit` is a function, not a check.
 - The Mago checks and generator need network access the first time they run, to download the binary from GitHub.
 
@@ -406,7 +452,7 @@ dagger check                            # the module's checks on the fixture, an
 dagger check tests                      # only the tests
 dagger check --env lowest               # everything, with the lowest dependencies
 dagger api call php info
-dagger api call php container terminal
+dagger shell php/container
 ```
 
 After a change to the constructor, a function signature or an attribute, run `dagger generate -y` before `dagger check`. A change inside a function body needs nothing. `dagger generate -y` also runs the module's generators on `tests/fixtures/library`, which leave it unchanged.

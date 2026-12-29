@@ -46,7 +46,6 @@ use function rtrim;
 use function sort;
 use function str_contains;
 use function str_starts_with;
-use function strcasecmp;
 use function strlen;
 use function strtolower;
 use function substr;
@@ -65,7 +64,6 @@ final class Php
     private const COMPOSER_HOME = '/composer';
     private const RESOLUTION_VARIABLE = 'DAGGER_PHP_RESOLUTION';
     private const TOOLS = ['composer-validate', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
-    private const STABILITIES = ['stable', 'RC', 'beta', 'alpha', 'dev'];
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
     private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'];
     private const PHPSTAN_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon'];
@@ -203,8 +201,8 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Environment variables, as KEY=VALUE')]
         array $environment = [],
-        #[Doc('How Composer installs the dependencies, in any case: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable')]
-        string $dependencies = 'LOCKED',
+        #[Doc('How Composer installs the dependencies: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable')]
+        Dependencies $dependencies = Dependencies::Locked,
         #[ListOfType('string')]
         #[Doc('Extra flags for composer install or composer update')]
         array $installFlags = [],
@@ -238,16 +236,19 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Composer packages to install globally before the project, as vendor/package, optionally followed by a constraint after :, = or a space. Their plugins are allowed')]
         array $globalPackages = [],
-        #[Doc('minimum-stability for LOWEST and HIGHEST: stable, RC, beta, alpha or dev. Empty: the one of composer.json')]
-        string $minimumStability = '',
+        #[Doc('minimum-stability for LOWEST and HIGHEST. Empty: the one of composer.json')]
+        ?Stability $minimumStability = null,
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
-        $this->dependencies = self::knownDependencies($dependencies);
+        if (null !== $minimumStability && Dependencies::Locked === $dependencies) {
+            throw new InvalidArgumentException('The minimumStability setting needs the dependencies setting LOWEST or HIGHEST: with LOCKED, composer.lock decides the versions.');
+        }
+
+        $this->dependencies = $dependencies;
         $this->customBase = null !== $base;
         $this->settingExtensions = ComposerProject::installable($extensions);
         $this->tools = self::knownTools($tools);
-        $minimumStability = self::knownStability($minimumStability, $this->dependencies);
         $this->phpstanArgs = $phpstanArgs;
         $this->rectorArgs = $rectorArgs;
         $this->phpcsArgs = $phpcsArgs;
@@ -564,7 +565,7 @@ final class Php
         ?Secret $composerAuth,
         array $installFlags,
         array $globalPackages,
-        string $minimumStability,
+        ?Stability $minimumStability,
     ): Container {
         $extensions = ComposerProject::installable(array_merge($this->composerExtensions, $this->settingExtensions));
         $packages = array_values(array_unique(array_merge(['git', 'unzip'], $packages)));
@@ -587,7 +588,7 @@ final class Php
             ->withEnvVariable('COMPOSER_NO_INTERACTION', '1')
             ->withEnvVariable('COMPOSER_CACHE_DIR', '/composer-cache')
             ->withEnvVariable('PHP_CS_FIXER_IGNORE_ENV', '1')
-            ->withMountedCache('/composer-cache', core()->cacheVolume('dagger-php-composer'))
+            ->withMountedCache('/composer-cache', core()->cacheVolume('dagger-php-composer', mergeable: true))
             ->withWorkdir(self::WORKDIR);
 
         foreach ($environment as $variable) {
@@ -625,8 +626,8 @@ final class Php
             }
         }
 
-        if ('' !== $minimumStability) {
-            $env = $env->withExec(['composer', 'config', 'minimum-stability', $minimumStability]);
+        if (null !== $minimumStability) {
+            $env = $env->withExec(['composer', 'config', 'minimum-stability', $minimumStability->value]);
         }
 
         $install = [...$this->installCommand(), '--no-scripts', '--no-autoloader', '--no-progress', ...$installFlags];
@@ -791,33 +792,6 @@ final class Php
         }
 
         return array_values($tools);
-    }
-
-    private static function knownDependencies(string $dependencies): Dependencies
-    {
-        return Dependencies::tryFrom(strtolower(trim($dependencies)))
-            ?? throw new InvalidArgumentException("Unknown dependencies setting: {$dependencies}. Known: LOCKED, LOWEST, HIGHEST.");
-    }
-
-    private static function knownStability(string $stability, Dependencies $dependencies): string
-    {
-        if ('' === $stability) {
-            return '';
-        }
-
-        foreach (self::STABILITIES as $known) {
-            if (0 !== strcasecmp($known, $stability)) {
-                continue;
-            }
-
-            if (Dependencies::Locked === $dependencies) {
-                throw new InvalidArgumentException('The minimumStability setting needs the dependencies setting LOWEST or HIGHEST: with LOCKED, composer.lock decides the versions.');
-            }
-
-            return $known;
-        }
-
-        throw new InvalidArgumentException("Unknown minimumStability setting: {$stability}. Known: " . implode(', ', self::STABILITIES) . '.');
     }
 
     /**

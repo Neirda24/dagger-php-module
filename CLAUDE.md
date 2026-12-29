@@ -2,7 +2,7 @@
 
 ## Overview
 
-A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks and generators, and PHPUnit as a function. PHP-CS-Fixer, Rector and `mago format` are generators. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0-beta.32 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.5.0. User documentation is in `README.md`. The target architecture, and what waits on upstream, is in `docs/architecture.md`: update it when an upstream feature lands or a plan changes.
+A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks and generators, and PHPUnit as a function. PHP-CS-Fixer, Rector and `mago format` are generators. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.9.0. User documentation is in `README.md`. The target architecture, and what waits on upstream, is in `docs/architecture.md`: update it when an upstream feature lands or a plan changes.
 
 ## Layout
 
@@ -13,7 +13,8 @@ dagger-php-module/
 ├── php/                         # the module
 │   ├── src/Php.php              # constructor (settings), checks, generators, functions
 │   ├── src/ComposerProject.php  # PHP version, extensions and tool packages from composer.json / composer.lock
-│   ├── src/Dependencies.php     # enum behind the dependencies setting: LOCKED / LOWEST / HIGHEST
+│   ├── src/Dependencies.php     # enum of the dependencies setting: LOCKED / LOWEST / HIGHEST
+│   ├── src/Stability.php        # enum of the minimumStability setting
 │   └── dagger-module.toml
 ├── docs/architecture.md        # target architecture: what waits on upstream, and how the module uses it
 ├── .dagger/modules/tests/       # test module: calls php as a client against the fixtures
@@ -35,19 +36,19 @@ dagger generate -y               # regenerate the SDK/client code after changing
 
 Run `dagger generate -y` after any change to the constructor, a function signature or an attribute, before `dagger check`.
 
-`dependencies` is a string setting, read in any case: `dependencies = "LOWEST"`. It is not an enum because an enum setting takes a different TOML form on v1.0.0-beta.31 (`'"LOWEST"'`) and on v1.0.0-beta.32 (`"LOWEST"`).
+A setting with a closed list of values is an enum (`#[DaggerObject]`): Dagger reads it in any case, and refuses another value with the list of valid ones.
 
 ## Design rules
 
 - Settings are constructor arguments of `Php`. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
 - The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container. It never runs a command: nothing executes until a check or function asks for a result.
 - A check takes no arguments: `dagger check` cannot pass any. A tool that needs per-run arguments, such as PHPUnit, is a function, not a check. Fixed arguments of a check's tool are settings (`phpstanArgs`, `rectorArgs`, `phpcsArgs`).
-- A fixer is a generator (`#[Generate]`) that returns a Changeset, never a check: `dagger check` runs it as `<name>/stale`. It returns an empty Changeset when its tool is not configured or left out of `tools`. Its Changeset is relative to the invocation directory (`Workspace::cwd()`): from below the project root, it covers that subdirectory only, and from outside the project it is empty.
+- A fixer is a generator (`#[Generate]`) that returns a Changeset, never a check: `dagger check` runs it as `<name>/stale`. A client receives a `Generator`, with `stale()` and `changeset()`: a test asserts on `stale()`. It returns an empty Changeset when its tool is not configured or left out of `tools`. Its Changeset is relative to the invocation directory (`Workspace::cwd()`): from below the project root, it covers that subdirectory only, and from outside the project it is empty.
 - A check or generator runs when its configuration file exists at the project root, or when its config setting (`phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`) names one; the setting is passed to the tool, never checked in the constructor. A check or generator is part of the `tools` setting.
 - The module names no framework. A framework-specific need goes through a generic setting (`globalPackages`, `environment`, a config setting).
 - One `sync()` per check. A check that has nothing to run returns without failing (Dagger has no "skipped" status); `info` and the `tools` setting expose what runs.
 - No fluent builder and no sub-objects. Each module function call starts a PHP process, so chained calls would pay that cost at every step.
-- Layer order is for caching: tools and extensions, then `globalPackages`, then the manifests (`composer.json`, `composer.lock`, `auth.json`) copied file by file with `withFile` (a `withDirectory` with `include` would key the layer on the whole project) and `composer install --no-scripts --no-autoloader`, then `mago --version` when a Mago check or generator can run, then the sources, then `dump-autoload`. The Mago wrapper needs an autoloader to download its binary: the warm-up dumps a vendor-only one from a copy of `composer.json` without `autoload` and `autoload-dev`, whose paths come with the sources (a `classmap` on a missing path makes `dump-autoload` fail). Editing a source file must not invalidate the install or the Mago binary.
+- Layer order is for caching: tools and extensions, then `globalPackages`, then the manifests (`composer.json`, `composer.lock`, `auth.json`) copied file by file with `withFile` (a `withDirectory` with `include` would key the layer on the whole project, and the PHP client cannot pass the list of files `withFiles` takes) and `composer install --no-scripts --no-autoloader`, then `mago --version` when a Mago check or generator can run, then the sources, then `dump-autoload`. The Mago wrapper needs an autoloader to download its binary: the warm-up dumps a vendor-only one from a copy of `composer.json` without `autoload` and `autoload-dev`, whose paths come with the sources (a `classmap` on a missing path makes `dump-autoload` fail). Editing a source file must not invalidate the install or the Mago binary.
 - A function or check result is cached with no expiry. A time-dependent result (`composer audit`) is a function with an argument that enters its cache key (`cacheKey`), because a check takes no arguments.
 
 ## Daggerverse standards

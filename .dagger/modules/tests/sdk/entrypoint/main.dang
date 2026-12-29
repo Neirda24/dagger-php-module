@@ -36,7 +36,7 @@ type Entrypoint implements ModuleEntrypoint {
       err: GraphQLError => raiseWithStderr(err)
     }
     let result = installed
-      .withEnvVariable("DAGGER_CLIENT_VERSION", "v1.0.0-beta.32")
+      .withEnvVariable("DAGGER_CLIENT_VERSION", "v1.0.0")
       # The exec is cached on its own recipe, which holds neither the call's
       # arguments nor its cache policy; the engine's digest of the call does
       # (dagger/dagger#14491), so a policy reaches the exec through it.

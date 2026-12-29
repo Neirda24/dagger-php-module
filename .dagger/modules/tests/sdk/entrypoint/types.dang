@@ -90,11 +90,6 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
-          function("parsesDependencies", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("The dependencies setting takes LOCKED, LOWEST or HIGHEST in any case, and another value fails every check")
-            .withCheck
-        )
-        .withFunction(
           function("missingComposerJsonFails", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("A project without composer.json fails composer-validate with a message naming the path setting")
             .withCheck

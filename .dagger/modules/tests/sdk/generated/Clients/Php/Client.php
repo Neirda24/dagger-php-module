@@ -23,7 +23,7 @@ final class Client
         ?array $packages = [],
         ?array $ini = [],
         ?array $environment = [],
-        ?string $dependencies = 'LOCKED',
+        ?PhpDependencies $dependencies = null,
         ?array $installFlags = [],
         ?\Dagger\Secret $composerAuth = null,
         ?array $tools = [],
@@ -37,7 +37,7 @@ final class Client
         ?string $phpcsConfig = '',
         ?string $magoConfig = '',
         ?array $globalPackages = [],
-        ?string $minimumStability = '',
+        ?PhpStability $minimumStability = null,
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);

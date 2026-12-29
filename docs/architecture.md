@@ -14,13 +14,13 @@ One module, `php`, exposes one object, `Php`. Its constructor reads the project'
 
 Another module calls it through its generated client, `Dagger\Clients\Php\Client::php(ws: ...)`, and reaches the core API through `Dagger\core()`. A matrix is a set of environments (`[env.<name>]` in `dagger.toml`), one per row, or one install of the module per project.
 
-The module runs on the Dagger CLI v1.0.0-beta.32, locally and in CI, with `github.com/dagger/php-sdk` v1.5.0, which targets that version. The PHP library a module installs, `dagger/dagger` 1.0.0-beta.32 on Packagist, is built from php-sdk v1.4.1.
+The module runs on the Dagger CLI v1.0.0, locally and in CI, with `github.com/dagger/php-sdk` v1.9.0, which targets that version and refuses to generate on an older engine. The PHP library a module installs is `dagger/dagger` 1.0.0 on Packagist.
 
-`dependencies` is a string setting, read in any case. An enum setting takes `'"LOWEST"'` in `dagger.toml` on v1.0.0-beta.31 and `"LOWEST"` on v1.0.0-beta.32, so a string keeps one form for both. It can become an enum without changing any `dagger.toml`, since v1.0.0-beta.32 reads member names in any case; `dagger module settings` would then list its values.
+`dependencies` and `minimumStability` are enums. `tools` stays a list of strings: its values are the names `dagger check` shows, such as `mago-lint`, and an enum member cannot hold a hyphen.
 
 ## Waiting on upstream
 
-The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A change to the SDK's library (`sdk/src`) reaches a module only through the `dagger/dagger` package, which a Dagger release builds from a pinned php-sdk commit. A change to the SDK module itself (`mod.dang`, templates) reaches it as soon as `dagger.toml` pins the new php-sdk version. The branches below are on the fork `Neirda24/dagger-php-sdk` and are not proposed upstream yet.
+The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A change to the SDK's library (`sdk/src`) reaches a module only through the `dagger/dagger` package, which a Dagger release builds from a pinned php-sdk commit. A change to the SDK module itself (`mod.dang`, templates) reaches it as soon as `dagger.toml` pins the new php-sdk version. The branches below are on the fork `Neirda24/dagger-php-sdk`; only `#[Deprecated]` is proposed upstream.
 
 ### Cache policy: `#[Cache]`
 
@@ -36,14 +36,20 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 
 ### Deprecation: `#[Deprecated]`
 
-- Where: branch `feat/deprecated`.
+- Where: [dagger/php-sdk#65](https://github.com/dagger/php-sdk/pull/65), open.
 - Today: a renamed or removed setting or function changes in a major release, announced in the changelog.
 - Once upstream: a rename or a removal first ships with `#[Deprecated('Use …')]` on the old name, which `dagger functions` and `dagger module settings` show, then goes in the next major release. The first use is `composer-audit`'s `cacheKey`.
 
 ### Checks return `void`
 
-- Where: branch `fix/check-must-return-void`. Generation refuses a check that does not return `void`, as the engine already does at load.
-- Today and once upstream: every check of the module returns `void` and runs its container with `sync()`. Nothing changes.
+- Where: merged in [dagger/php-sdk#61](https://github.com/dagger/php-sdk/pull/61), after v1.9.0. Generation refuses a check that does not return `void`, as the engine already does at load.
+- Today and once released: every check of the module returns `void` and runs its container with `sync()`. Nothing changes.
+
+### Lists of objects
+
+- Where: not reported. In `dagger/dagger` 1.0.0, `QueryBuilder::setArgument()` turns an object into its ID, but not the objects of a list, so `Container::withFiles()` fails with `object cannot be supported`.
+- Today: the manifests are copied with one `withFile()` each.
+- Once upstream: one `withFiles()` copies them in a single step.
 
 ### Collections
 
