@@ -150,6 +150,16 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("generatorCommandsWriteFiles", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The generatorCommands run in order, each on the result of the one before, and change nothing once their files are up to date")
+            .withCheck
+        )
+        .withFunction(
+          function("failingGeneratorCommandFails", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("A command of generatorCommands that fails fails the generator, whatever the others wrote")
+            .withCheck
+        )
+        .withFunction(
           function("reachesServices", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("The project container reaches a service of the services setting by its hostname, and info names it")
             .withCheck

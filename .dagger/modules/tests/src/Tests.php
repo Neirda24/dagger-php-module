@@ -241,6 +241,7 @@ final class Tests
         self::assertPasses($php->csFixer()->stale(), 'cs-fixer');
         self::assertPasses($php->rector()->stale(), 'rector');
         self::assertPasses($php->magoFormat()->stale(), 'mago-format');
+        self::assertPasses($php->generatorCommands()->stale(), 'generator-commands');
     }
 
     #[DaggerFunction, Check]
@@ -529,6 +530,35 @@ final class Tests
         $failing = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), commands: ['exit 3', 'true', 'exit 4']);
         self::assertFails($failing->commands(), "2 of 3 commands failed:\n- exit 3 (exit code: 3", 'commands');
         self::assertFails($failing->commands(), "\n- exit 4 (exit code: 4", 'commands after a first failure');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The generatorCommands run in order, each on the result of the one before, and change nothing once their files are up to date')]
+    public function generatorCommandsWriteFiles(): void
+    {
+        $source = $this->fixture('minimal')->withNewFile('docs/api.md', "one\n")->withNewFile('docs/removed.md', '');
+        $commands = ['echo one > docs/api.md && rm -f docs/removed.md', 'echo two >> docs/api.md'];
+
+        $stale = PhpModule::php(ws: $this->ws, source: $source, generatorCommands: $commands)->generatorCommands();
+        self::assertFails($stale->stale(), self::STALE, 'generator-commands on files out of date');
+
+        $after = $stale->changeset()->after();
+        $page = $after->file('docs/api.md')->contents();
+        if ("one\ntwo\n" !== $page || ['api.md'] !== $after->directory('docs')->entries()) {
+            throw new RuntimeException("generator-commands should write \"one, two\" to docs/api.md and remove docs/removed.md, the page holds:\n{$page}");
+        }
+
+        $upToDate = PhpModule::php(ws: $this->ws, source: $after, generatorCommands: $commands);
+        self::assertPasses($upToDate->generatorCommands()->stale(), 'generator-commands on files up to date');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('A command of generatorCommands that fails fails the generator, whatever the others wrote')]
+    public function failingGeneratorCommandFails(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), generatorCommands: ['touch written.txt', 'echo no such schema >&2; exit 3']);
+
+        self::assertFails($php->generatorCommands()->stale(), 'no such schema', 'generator-commands with a failing command');
     }
 
     #[DaggerFunction, Check]

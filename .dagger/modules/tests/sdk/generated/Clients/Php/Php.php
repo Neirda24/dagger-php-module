@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Dagger\Clients\Php;
 
 /**
- * PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector and Mago
+ * PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the commands that write files
  */
 class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble, \Dagger\Node
 {
@@ -200,6 +200,15 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
         if (null !== $args) {
         $innerQueryBuilder->setArgument('args', $args);
         }
+        return new \Dagger\Generator($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Run the commands of the generatorCommands setting in order, each on the result of the one before
+     */
+    public function generatorCommands(): \Dagger\Generator
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('generatorCommands');
         return new \Dagger\Generator($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 }

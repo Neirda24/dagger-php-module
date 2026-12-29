@@ -42,6 +42,7 @@ Start with `info` when a tool does not run as you expect.
 | `php/cs-fixer` | `php-cs-fixer fix` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` | `csFixerArgs` |
 | `php/rector` | `rector process --no-progress-bar` | `rector.php` or `rector.dist.php` | `rectorArgs` |
 | `php/mago-format` | `mago format` | `mago.toml`, or another name Mago reads | |
+| `php/generator-commands` | [The commands of your project that write files](#commands-that-write-files) | The `generatorCommands` setting | |
 
 `dagger check` also runs each generator, as `php/cs-fixer/stale` for example: it fails while there are fixes to apply, and shows them as a patch. `dagger check --generated=false` leaves those out.
 
@@ -177,7 +178,28 @@ commands = [
 
 The `php/commands` check runs them all, each from the same container, and names every one that fails. To run one by hand: `dagger shell php/container -c 'php bin/console lint:container'`.
 
-When you want a check with its own name, a generator or another container, write a module of your project. It receives the project container, with the settings of `dagger.toml` and of `--env`:
+### Commands that write files
+
+A command that writes files to commit, such as a generated documentation or a fixer the module does not run, goes in `generatorCommands`:
+
+```toml
+[modules.php.settings]
+generatorCommands = [
+  "php docs/generate.php",
+  "phpcbf",                  # PHP_CodeSniffer 4: version 3 exits with 1 after a fix
+]
+```
+
+`dagger generate php/generator-commands` runs them in order, each on the result of the one before, and applies what they changed. `dagger check` runs `php/generator-commands/stale`, which fails with the patch while a file is out of date. When a command fails, so does the generator, and it applies nothing.
+
+- Every file they write counts, except in `vendor` and where a `.gitignore` of the project excludes it. One above the project does not count: a cache that only it excludes shows as a change at every run.
+- Keep the files they write out of `exclude`: the container does not have them, so they show as new at every run.
+- Do not write the same files in `setup`: the generator starts from its result, and finds nothing to change.
+- When `cs-fixer`, `rector` or `mago-format` also covers the files they write, end with the same tool on those files, such as `php-cs-fixer fix --using-cache=no src/Generated`. Otherwise each generator undoes the other.
+
+### A module of your project
+
+When you want a check or a generator with its own name, or another container, write a module of your project. It receives the project container, with the settings of `dagger.toml` and of `--env`:
 
 ```shell
 dagger module init php --name ci
@@ -305,6 +327,7 @@ They go in `dagger.toml`, under `[modules.php.settings]`. `dagger workspace doct
 | `setup` | none | Shell commands that [prepare the project](#prepare-the-project) |
 | `services` | none | [Services](#services) the project reaches by their hostname. Written by hand: `dagger module settings` does not show lists of services |
 | `commands` | none | Shell commands of the [`commands` check](#your-own-commands) |
+| `generatorCommands` | none | Shell commands [that write files to commit](#commands-that-write-files) |
 | `phpunitArgs`, `phpstanArgs`, `phpcsArgs`, `csFixerArgs`, `rectorArgs` | none | [Default arguments](#arguments) of each tool |
 
 ## Use it from another module

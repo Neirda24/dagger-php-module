@@ -43,7 +43,7 @@ use function trim;
 use function Dagger\core;
 
 #[DaggerObject]
-#[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector and Mago')]
+#[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the commands that write files')]
 final class Php
 {
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
@@ -92,6 +92,7 @@ final class Php
      * @param list<string> $setup
      * @param list<Service> $services
      * @param list<string> $commands
+     * @param list<string> $generatorCommands
      * @param list<string> $phpunitArgs
      * @param list<string> $phpstanArgs
      * @param list<string> $phpcsArgs
@@ -146,6 +147,9 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Shell commands of the commands check, such as the linters of a framework')]
         private array $commands = [],
+        #[ListOfType('string')]
+        #[Doc('Shell commands that write files to commit, such as a generated documentation, for the generatorCommands generator')]
+        private array $generatorCommands = [],
         #[ListOfType('string')]
         #[Doc('Default arguments of PHPUnit, for the test check and for the phpunit and coverage functions')]
         private array $phpunitArgs = [],
@@ -442,6 +446,22 @@ final class Php
         return $this->changes($this->run('rector', ['rector', 'process', '--no-progress-bar'], $args, $this->rectorArgs));
     }
 
+    #[DaggerFunction, Generate]
+    #[Doc('Run the commands of the generatorCommands setting in order, each on the result of the one before')]
+    public function generatorCommands(): Changeset
+    {
+        if ([] === $this->generatorCommands) {
+            return $this->changes(null);
+        }
+
+        $env = $this->env;
+        foreach ($this->generatorCommands as $command) {
+            $env = $env->withExec(['sh', '-c', $command]);
+        }
+
+        return $this->changes($env);
+    }
+
     /**
      * @param list<string> $args
      * @param list<string> $default
@@ -537,6 +557,7 @@ final class Php
                 'cs-fixer' => $tool('csFixer', $this->csFixerArgs),
                 'rector' => $tool('rector', $this->rectorArgs),
                 'mago-format' => $tool('mago', []),
+                'generator-commands' => [] === $this->generatorCommands ? 'nothing to run: no generatorCommands setting' : count($this->generatorCommands) . ' of the generatorCommands setting',
             ],
         ];
 
