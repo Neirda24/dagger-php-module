@@ -429,6 +429,25 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('An exclude pattern that starts with ! takes back a directory left out by default, and nothing next to it')]
+    public function excludeTakesAPathBack(): void
+    {
+        // The engine filters a project of the workspace and a source argument in two different ways.
+        $exclude = ['!.dagger/modules/*/src'];
+        $projects = [
+            'the workspace' => PhpModule::php(ws: $this->ws, path: '.', version: '8.3', exclude: $exclude),
+            'source' => PhpModule::php(ws: $this->ws, source: $this->ws->directory('/', include: ['.dagger']), version: '8.3', exclude: $exclude),
+        ];
+
+        foreach ($projects as $name => $php) {
+            $kept = $php->container()->directory('.')->glob('.dagger/modules/tests/*');
+            if (['.dagger/modules/tests/src/'] !== $kept) {
+                throw new RuntimeException("{$name}: only .dagger/modules/tests/src should come back, the project holds: " . implode(', ', $kept));
+            }
+        }
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('The LOWEST dependencies setting installs older versions than composer.lock')]
     public function installsLowestDependencies(): void
     {
