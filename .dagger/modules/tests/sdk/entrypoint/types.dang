@@ -26,12 +26,22 @@ type ModuleTypes {
         )
         .withFunction(
           function("libraryPasses", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("On a library called from another module, composer-validate and phpstan pass, cs-fixer changes nothing and the tests pass")
+            .withDescription("On a library called from another module, composer-validate, test and phpstan pass and cs-fixer changes nothing")
             .withCheck
         )
         .withFunction(
           function("failingTestFails", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A failing test fails the phpunit function, and its args reach PHPUnit")
+            .withDescription("A failing test fails the test check and the phpunit function, and the args of the function reach PHPUnit")
+            .withCheck
+        )
+        .withFunction(
+          function("phpunitArgsAreTheDefault", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The phpunitArgs setting gives the arguments of the test check and of phpunit called without args, and args replace them")
+            .withCheck
+        )
+        .withFunction(
+          function("phpunitArgsEnableTheTestCheck", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The phpunitArgs setting runs the test check when no PHPUnit configuration file is at the root of the project")
             .withCheck
         )
         .withFunction(

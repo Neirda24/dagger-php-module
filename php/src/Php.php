@@ -56,7 +56,7 @@ use function trim;
 use function Dagger\core;
 
 #[DaggerObject]
-#[Doc('PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json')]
+#[Doc('PHP toolchain: Composer, PHPUnit, PHPStan, PHP_CodeSniffer and Mago checks, and PHP-CS-Fixer, Rector and Mago format generators, configured from composer.json')]
 final class Php
 {
     private const COMPOSER_IMAGE = 'composer:2';
@@ -65,7 +65,7 @@ final class Php
     private const INI_DIR = '/etc/dagger-php';
     private const COMPOSER_HOME = '/composer';
     private const RESOLUTION_VARIABLE = 'DAGGER_PHP_RESOLUTION';
-    private const TOOLS = ['composer-validate', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
+    private const TOOLS = ['composer-validate', 'test', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
     private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'];
     private const PHPSTAN_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon'];
@@ -92,6 +92,7 @@ final class Php
         exec "$bin" "$@"
         SH;
     private const TOOL_PACKAGES = [
+        'test' => ['phpunit/phpunit'],
         'phpstan' => ['phpstan/phpstan'],
         'cs-fixer' => ['friendsofphp/php-cs-fixer', 'php-cs-fixer/shim'],
         'rector' => ['rector/rector'],
@@ -157,6 +158,10 @@ final class Php
 
     /** @var list<string> */
     #[ListOfType('string')]
+    private array $phpunitArgs;
+
+    /** @var list<string> */
+    #[ListOfType('string')]
     private array $phpstanArgs;
 
     /** @var list<string> */
@@ -199,6 +204,7 @@ final class Php
      * @param list<string> $globalPackages
      * @param list<string> $setup
      * @param list<Service> $services
+     * @param list<string> $phpunitArgs
      */
     #[DaggerFunction]
     public function __construct(
@@ -232,7 +238,7 @@ final class Php
         #[Doc('Value of COMPOSER_AUTH, for private packages')]
         ?Secret $composerAuth = null,
         #[ListOfType('string')]
-        #[Doc('Checks and generators to run: composer-validate, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails')]
+        #[Doc('Checks and generators to run: composer-validate, test, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails')]
         array $tools = [],
         #[ListOfType('string')]
         #[Doc('Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules')]
@@ -267,6 +273,9 @@ final class Php
         #[ListOfType(Service::class)]
         #[Doc('Services that the checks, generators and functions reach by their hostname, such as a database')]
         array $services = [],
+        #[ListOfType('string')]
+        #[Doc('Arguments of the test check, and of the phpunit and coverage functions when they are called without any')]
+        array $phpunitArgs = [],
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
@@ -282,6 +291,7 @@ final class Php
         $this->customBase = null !== $base;
         $this->settingExtensions = ComposerProject::installable($extensions);
         $this->tools = self::knownTools($tools);
+        $this->phpunitArgs = $phpunitArgs;
         $this->phpstanArgs = $phpstanArgs;
         $this->rectorArgs = $rectorArgs;
         $this->phpcsArgs = $phpcsArgs;
@@ -345,9 +355,9 @@ final class Php
             "dependencies  {$this->dependencies->value} ({$lock})",
             'setup         ' . $this->describeSetup(),
             'services      ' . ([] === $this->serviceNames ? 'none' : implode(', ', $this->serviceNames)),
-            'phpunit       ' . ('' === $this->phpunitConfig ? 'no PHPUnit configuration' : "{$this->phpunitConfig} (function, not a check)"),
             "checks        {$tools}",
             '  composer-validate  ' . (true === $this->hasComposerJson ? 'composer.json' : 'no composer.json'),
+            '  test               ' . $this->found('test', $this->testTrigger(), self::PHPUNIT_CONFIGS, 'phpunitArgs'),
             '  phpstan            ' . $this->found('phpstan', $this->phpstanConfig, self::PHPSTAN_CONFIGS, 'phpstanConfig'),
             '  phpcs              ' . $this->found('phpcs', $this->phpcsConfig, self::PHPCS_CONFIGS, 'phpcsConfig'),
             '  mago-lint          ' . $this->found('mago-lint', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
@@ -382,6 +392,17 @@ final class Php
         $lock = Dependencies::Locked === $this->dependencies ? [] : ['--no-check-lock'];
 
         $this->env->withExec(['composer', 'validate', '--no-check-publish', ...$lock])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Run the tests: calls the phpunit function without arguments, when phpunit.xml, phpunit.dist.xml or phpunit.xml.dist exists or the phpunitArgs setting is set')]
+    public function test(): void
+    {
+        if (false === $this->shouldRun('test', $this->testTrigger(), self::PHPUNIT_CONFIGS)) {
+            return;
+        }
+
+        $this->phpunit()->sync();
     }
 
     #[DaggerFunction, Check]
@@ -471,10 +492,10 @@ final class Php
      * @param list<string> $args
      */
     #[DaggerFunction]
-    #[Doc('Run PHPUnit with these arguments. Not a check: dagger check does not run the tests')]
+    #[Doc('Run PHPUnit with these arguments, or with those of the phpunitArgs setting when there are none, as the test check does')]
     public function phpunit(
         #[ListOfType('string')]
-        #[Doc('PHPUnit arguments')]
+        #[Doc('PHPUnit arguments. They replace those of the phpunitArgs setting')]
         array $args = [],
     ): Container {
         return $this->phpunitRun($args);
@@ -487,14 +508,14 @@ final class Php
     #[Doc('Run PHPUnit with code coverage and return the HTML report and clover.xml. Needs the pcov or xdebug extension')]
     public function coverage(
         #[ListOfType('string')]
-        #[Doc('Extra PHPUnit arguments')]
+        #[Doc('PHPUnit arguments. They replace those of the phpunitArgs setting')]
         array $args = [],
     ): Directory {
         $guard = 'php -r \'exit(extension_loaded("pcov") || extension_loaded("xdebug") ? 0 : 1);\''
             . ' || { echo "Coverage needs the pcov or xdebug extension: add one of them to the extensions setting." >&2; exit 1; }';
         $env = $this->env->withEnvVariable('XDEBUG_MODE', 'coverage')->withExec(['sh', '-c', $guard]);
 
-        return $this->phpunitRun(['--coverage-html', '/coverage/html', '--coverage-clover', '/coverage/clover.xml', ...$args], $env)
+        return $this->phpunitRun($args, ['--coverage-html', '/coverage/html', '--coverage-clover', '/coverage/clover.xml'], $env)
             ->directory('/coverage');
     }
 
@@ -738,14 +759,27 @@ final class Php
         };
     }
 
+    // What makes the test check run: a configuration file, the phpunitArgs setting, or both.
+    private function testTrigger(): string
+    {
+        $args = implode(' ', $this->phpunitArgs);
+
+        return match (true) {
+            '' === $args => $this->phpunitConfig,
+            '' === $this->phpunitConfig => "phpunit {$args}",
+            default => "{$this->phpunitConfig}, with {$args}",
+        };
+    }
+
     /**
      * @param list<string> $args
+     * @param list<string> $options
      */
-    private function phpunitRun(array $args, ?Container $env = null): Container
+    private function phpunitRun(array $args, array $options = [], ?Container $env = null): Container
     {
         return $this->tool(
             "{$this->binDir}/phpunit",
-            $args,
+            [...$options, ...([] === $args ? $this->phpunitArgs : $args)],
             "{$this->binDir}/phpunit does not exist: require phpunit/phpunit in require-dev or in the globalPackages setting.",
             $env,
         );

@@ -11,7 +11,7 @@ namespace Dagger\Clients\Php;
 final class Client
 {
     /**
-     * PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json
+     * PHP toolchain: Composer, PHPUnit, PHPStan, PHP_CodeSniffer and Mago checks, and PHP-CS-Fixer, Rector and Mago format generators, configured from composer.json
      */
     public static function php(
         \Dagger\Workspace $ws,
@@ -40,6 +40,7 @@ final class Client
         ?PhpStability $minimumStability = null,
         ?array $setup = [],
         ?array $services = null,
+        ?array $phpunitArgs = [],
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);
@@ -119,6 +120,9 @@ final class Client
         }
         if (null !== $services) {
         $innerQueryBuilder->setArgument('services', $services);
+        }
+        if (null !== $phpunitArgs) {
+        $innerQueryBuilder->setArgument('phpunitArgs', $phpunitArgs);
         }
         return new \Dagger\Clients\Php\Php($__client, (new \Dagger\GraphQl\QueryBuilderChain())->chain($innerQueryBuilder));
     }

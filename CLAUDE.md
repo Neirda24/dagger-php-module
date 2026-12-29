@@ -2,7 +2,7 @@
 
 ## Overview
 
-A Dagger module that runs a PHP project's toolchain (Composer, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks and generators, and PHPUnit as a function. PHP-CS-Fixer, Rector and `mago format` are generators. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.9.0. User documentation is in `README.md`. The target architecture, and what waits on upstream, is in `docs/architecture.md`: update it when an upstream feature lands or a plan changes.
+A Dagger module that runs a PHP project's toolchain (Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer, Mago) as Dagger checks and generators. PHP-CS-Fixer, Rector and `mago format` are generators. It stays framework-agnostic: nothing specific to Symfony, Laravel or another framework. It targets Dagger 1.0, with the CLI v1.0.0 locally and in CI, and the PHP SDK `github.com/dagger/php-sdk` v1.9.0. User documentation is in `README.md`. The target architecture, and what waits on upstream, is in `docs/architecture.md`: update it when an upstream feature lands or a plan changes.
 
 ## Layout
 
@@ -30,7 +30,7 @@ dagger check                     # run everything: the tests module is the test 
 dagger check tests               # only the tests of the module
 dagger check --env lowest        # everything with dependencies LOWEST, as CI does
 dagger api call php info         # what the module detects on the project set in dagger.toml
-dagger api call php phpunit      # the tests of that project: not a check
+dagger api call php phpunit --args=--filter,X stdout   # some tests of that project; php/test runs them all
 dagger generate -y               # regenerate the SDK/client code after changing a module's signature, and run php's generators on tests/fixtures/library
 ```
 
@@ -42,7 +42,7 @@ A setting with a closed list of values is an enum (`#[DaggerObject]`): Dagger re
 
 - Settings are constructor arguments of `Php`. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
 - The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container: nothing executes until a check or function asks for a result. The one exception is `resolve()`, which asks Composer for the versions to install when `composer.lock` does not decide them.
-- A check takes no arguments: `dagger check` cannot pass any. A tool that needs per-run arguments, such as PHPUnit, is a function, not a check. Fixed arguments of a check's tool are settings (`phpstanArgs`, `rectorArgs`, `phpcsArgs`).
+- A check takes no arguments: `dagger check` cannot pass any. A tool that needs per-run arguments, such as PHPUnit, is a function that takes them, and its check calls that function without any for the global pass. A setting (`phpunitArgs`) holds the project's default arguments, which the caller's replace. Fixed arguments of a tool that has no function are settings added to every run (`phpstanArgs`, `rectorArgs`, `phpcsArgs`).
 - A fixer is a generator (`#[Generate]`) that returns a Changeset, never a check: `dagger check` runs it as `<name>/stale`. A client receives a `Generator`, with `stale()` and `changeset()`: a test asserts on `stale()`. It returns an empty Changeset when its tool is not configured or left out of `tools`. Its Changeset is relative to the invocation directory (`Workspace::cwd()`): from below the project root, it covers that subdirectory only, and from outside the project it is empty.
 - A check or generator runs when its configuration file exists at the project root, or when its config setting (`phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`) names one; the setting is passed to the tool, never checked in the constructor. A check or generator is part of the `tools` setting.
 - The module names no framework. A framework-specific need goes through a generic setting (`globalPackages`, `environment`, a config setting).

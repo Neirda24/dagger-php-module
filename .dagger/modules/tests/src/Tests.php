@@ -110,37 +110,52 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('On a library called from another module, composer-validate and phpstan pass, cs-fixer changes nothing and the tests pass')]
+    #[Doc('On a library called from another module, composer-validate, test and phpstan pass and cs-fixer changes nothing')]
     public function libraryPasses(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['composer-validate', 'phpstan', 'cs-fixer']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['composer-validate', 'test', 'phpstan', 'cs-fixer']);
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
         self::assertPasses($php->phpstan(), 'phpstan');
         self::assertPasses($php->csFixer()->stale(), 'cs-fixer');
-        $php->phpunit()->sync();
+        self::assertPasses($php->test(), 'test');
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A failing test fails the phpunit function, and its args reach PHPUnit')]
+    #[Doc('A failing test fails the test check and the phpunit function, and the args of the function reach PHPUnit')]
     public function failingTestFails(): void
     {
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'));
 
+        self::assertFails($php->test(), 'FAILURES!', 'test');
         $php->phpunit(args: ['--filter', 'noTestHasThisName'])->sync();
+        self::assertTestsFail($php, [], 'phpunit');
+    }
 
-        try {
-            $php->phpunit()->sync();
-        } catch (QueryError $error) {
-            $stdout = $error->getErrorDetails()['extensions']['stdout'] ?? null;
-            if (true === is_string($stdout) && true === str_contains($stdout, 'FAILURES!')) {
-                return;
-            }
+    #[DaggerFunction, Check]
+    #[Doc('The phpunitArgs setting gives the arguments of the test check and of phpunit called without args, and args replace them')]
+    public function phpunitArgsAreTheDefault(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), phpunitArgs: ['--filter', 'noTestHasThisName']);
 
-            throw new RuntimeException('PHPUnit itself should report the failure, the error is: ' . json_encode($error->getErrorDetails()));
+        self::assertPasses($php->test(), 'test with a filter that matches no test');
+        $php->phpunit()->sync();
+        self::assertTestsFail($php, ['--no-progress'], 'phpunit --no-progress, whatever phpunitArgs filters');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The phpunitArgs setting runs the test check when no PHPUnit configuration file is at the root of the project')]
+    public function phpunitArgsEnableTheTestCheck(): void
+    {
+        $failing = $this->fixture('failing');
+        $source = $failing->withoutFile('phpunit.xml.dist')->withFile('ci.xml', $failing->file('phpunit.xml.dist'));
+
+        $php = PhpModule::php(ws: $this->ws, source: $source, tools: ['test'], phpunitArgs: ['--configuration', 'ci.xml']);
+        self::assertFails($php->test(), 'FAILURES!', 'test with --configuration ci.xml');
+
+        if (false === str_contains($php->info(), 'test               phpunit --configuration ci.xml')) {
+            throw new RuntimeException("info should give the arguments of the test check, it says:\n{$php->info()}");
         }
-
-        throw new RuntimeException('phpunit should fail on a failing test, it passed');
     }
 
     #[DaggerFunction, Check]
@@ -217,6 +232,7 @@ final class Tests
         $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'));
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
+        self::assertPasses($php->test(), 'test');
         self::assertPasses($php->phpstan(), 'phpstan');
         self::assertPasses($php->phpcs(), 'phpcs');
         self::assertPasses($php->magoLint(), 'mago-lint');
@@ -257,10 +273,12 @@ final class Tests
     #[Doc('A check or generator listed in the tools setting fails when its configuration file is missing, one left out does nothing, an unknown name fails')]
     public function toolsSettingIsStrict(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan', 'test']);
         self::assertFails($php->phpstan(), 'phpstan needs', 'phpstan');
+        self::assertFails($php->test(), 'test needs phpunit.xml', 'test');
 
         $phpcs = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), tools: ['phpcs']);
+        self::assertPasses($phpcs->test(), 'test left out of tools');
         self::assertPasses($phpcs->csFixer()->stale(), 'cs-fixer left out of tools');
         self::assertPasses($phpcs->rector()->stale(), 'rector left out of tools');
         self::assertPasses($phpcs->magoFormat()->stale(), 'mago-format left out of tools');
@@ -590,6 +608,25 @@ final class Tests
         if (false === str_contains($failure, $expected)) {
             throw new RuntimeException("{$name} should fail with \"{$expected}\", it failed with: {$failure}");
         }
+    }
+
+    /**
+     * @param list<string> $args
+     */
+    private static function assertTestsFail(Php $php, array $args, string $name): void
+    {
+        try {
+            $php->phpunit(args: $args)->sync();
+        } catch (QueryError $error) {
+            $stdout = $error->getErrorDetails()['extensions']['stdout'] ?? null;
+            if (true === is_string($stdout) && true === str_contains($stdout, 'FAILURES!')) {
+                return;
+            }
+
+            throw new RuntimeException("{$name}: PHPUnit itself should report the failure, the error is: " . json_encode($error->getErrorDetails()));
+        }
+
+        throw new RuntimeException("{$name} should fail on a failing test, it passed");
     }
 
     private static function publish(CacheVolume $releases, string $version): void

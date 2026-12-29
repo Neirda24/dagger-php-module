@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Dagger\Clients\Php;
 
 /**
- * PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json
+ * PHP toolchain: Composer, PHPUnit, PHPStan, PHP_CodeSniffer and Mago checks, and PHP-CS-Fixer, Rector and Mago format generators, configured from composer.json
  */
 class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble, \Dagger\Node
 {
@@ -55,6 +55,15 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     public function composerValidate(): \Dagger\Check
     {
         $innerQueryBuilder = new \Dagger\Client\QueryBuilder('composerValidate');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
+     * Run the tests: calls the phpunit function without arguments, when phpunit.xml, phpunit.dist.xml or phpunit.xml.dist exists or the phpunitArgs setting is set
+     */
+    public function test(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('test');
         return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
     }
 
@@ -122,7 +131,7 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Run PHPUnit with these arguments. Not a check: dagger check does not run the tests
+     * Run PHPUnit with these arguments, or with those of the phpunitArgs setting when there are none, as the test check does
      */
     public function phpunit(?array $args = []): \Dagger\Container
     {

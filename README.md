@@ -1,6 +1,6 @@
 # PHP
 
-The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago on any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs a check or a generator for every tool whose configuration file it finds. PHP-CS-Fixer, Rector and `mago format` are generators: `dagger generate` applies their fixes, and `dagger check` fails while fixes remain. PHPUnit is a function, not a check: see [Run the tests](#run-the-tests).
+The PHP module runs Composer, PHPUnit, PHPStan, PHP-CS-Fixer, Rector, PHP_CodeSniffer and Mago on any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs a check or a generator for every tool whose configuration file it finds. PHP-CS-Fixer, Rector and `mago format` are generators: `dagger generate` applies their fixes, and `dagger check` fails while fixes remain. The `php/test` check runs the whole test suite, and the `phpunit` function part of it: see [Run the tests](#run-the-tests).
 
 ## Requirements
 
@@ -31,7 +31,7 @@ dagger check                      # run every check
 dagger check --since=main         # run the checks that your changes since main affect
 dagger check -i                   # run the checks, open an interactive shell where one fails
 dagger generate                   # apply the PHP-CS-Fixer, Rector and Mago format fixes, after a preview
-dagger api call php phpunit       # run the tests
+dagger check php/test             # run the tests only
 dagger shell php/container        # open a shell in the project container
 ```
 
@@ -42,6 +42,7 @@ dagger shell php/container        # open a shell in the project container
 | Check | Runs | Runs when |
 | --- | --- | --- |
 | `php/composer-validate` | `composer validate --no-check-publish`, plus `--no-check-lock` with `LOWEST` and `HIGHEST` | A `composer.json` exists. Without one the check fails and names the `path` setting |
+| `php/test` | The `phpunit` function, without arguments | `phpunit.xml`, `phpunit.dist.xml` or `phpunit.xml.dist` exists, or `phpunitArgs` is set. See [Run the tests](#run-the-tests) |
 | `php/phpstan` | `vendor/bin/phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon` exists, or `phpstanConfig` is set |
 | `php/phpcs` | `vendor/bin/phpcs -q` | `.phpcs.xml`, `phpcs.xml`, `.phpcs.xml.dist` or `phpcs.xml.dist` exists, or `phpcsConfig` is set |
 | `php/mago-lint` | `vendor/bin/mago lint` | A Mago configuration file exists, or `magoConfig` is set |
@@ -121,26 +122,34 @@ The `rector` generator returns every file Rector writes in the project: when the
 
 ## Run the tests
 
-`dagger check` does not run the test suite. A check takes no arguments, a test run often needs some, and a project may use another runner than PHPUnit. `phpunit` is a function that takes PHPUnit's arguments and returns the container it ran in.
+`dagger check` runs the tests with the other checks: `php/test` calls the `phpunit` function without arguments. A check takes none, so call the function yourself to run part of the suite.
 
 ```shell
-dagger api call php phpunit                                    # exits non-zero when a test fails, with PHPUnit's output
-dagger api call php phpunit stdout                             # prints PHPUnit's report when the tests pass too
-dagger api call php phpunit --args=--filter,CalculatorTest stdout
+dagger check php/test                                               # the whole suite
+dagger api call php phpunit stdout                                  # the same run, with PHPUnit's report when the tests pass too
+dagger api call php phpunit --args=--filter,CalculatorTest stdout   # one test class
 ```
+
+The `phpunitArgs` setting holds the arguments of your project. The check uses them, and so do `phpunit` and `coverage` when you call them without `--args`.
+
+```toml
+[modules.php.settings]
+phpunitArgs = ["--testsuite", "unit"]
+```
+
+`--args` replaces `phpunitArgs`, it does not add to them: with the setting above, `--args=--testsuite,integration` runs the integration suite alone.
 
 `--args` splits its value on commas. An argument that holds one goes between double quotes: `--args='"--filter=/a{1,2}/"'`.
 
 `phpunit terminal` opens no shell when a test fails. To debug, open one with `dagger shell php/container` and run `vendor/bin/phpunit` by hand.
 
-`dagger api call php phpunit` runs the tests and exits with an error when one fails; it needs no trailing `sync` or `stdout`. It requires no PHPUnit configuration file, so a path in `--args` works without one. In GitHub Actions:
+`dagger api call php phpunit` exits with an error when a test fails; it needs no trailing `sync` or `stdout`. It requires no PHPUnit configuration file, so a path in `--args` works without one.
 
-```yaml
-- uses: dagger/dagger-for-github@v8.4.1
-  with:
-    version: v1.0.0
-    verb: call
-    args: php phpunit stdout
+A project that does not want its tests in `dagger check`, or runs them with another tool than PHPUnit, skips the check:
+
+```toml
+[modules.php.check]
+skip = ["test"]
 ```
 
 ## Functions
@@ -151,7 +160,7 @@ These are neither checks nor generators. They run on demand.
 | --- | --- |
 | `dagger api call php info` | Prints what the module detected and what each check and generator will run |
 | `dagger shell php/container` | Opens a shell in the project container, with PHP, the extensions and the dependencies installed. `-c` runs one command instead |
-| `dagger api call php phpunit --args=--filter,CalculatorTest stdout` | Runs PHPUnit with these arguments |
+| `dagger api call php phpunit --args=--filter,CalculatorTest stdout` | Runs PHPUnit with these arguments, or with `phpunitArgs` when there are none |
 | `dagger api call php coverage export --path=coverage` | Runs PHPUnit with coverage and exports the HTML report and `clover.xml`. Needs `pcov` or `xdebug` in `extensions` |
 | `dagger api call php phpstan-baseline export --path=phpstan-baseline.neon` | Generates a PHPStan baseline of the current errors |
 | `dagger api call php composer-audit stdout` | Runs `composer audit --locked` |
@@ -164,7 +173,7 @@ dagger api call php composer-audit --cache-key=$(date +%F) stdout
 
 `composer audit` is a function and not a check because a check takes no arguments.
 
-Checks and generators take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settings pass extra arguments to their tools. `phpunit` and `coverage` take `--args`. `phpstan-baseline` uses the same configuration file as the `phpstan` check.
+Checks and generators take no arguments: the `phpstanArgs`, `rectorArgs` and `phpcsArgs` settings pass extra arguments to their tools. `phpunit` and `coverage` take `--args`, and `phpunitArgs` is their default. `phpstan-baseline` uses the same configuration file as the `phpstan` check.
 
 ## What the module detects
 
@@ -175,7 +184,7 @@ Checks and generators take no arguments: the `phpstanArgs`, `rectorArgs` and `ph
 - **Excluded paths.** `vendor`, `.dagger`, `.git` and `node_modules` never enter the container, nor, when the project is read from the workspace, the files `.gitignore` excludes. The `exclude` setting adds more.
 - **Binaries.** Tools run from `config.bin-dir` of `composer.json`, `vendor/bin` by default, then from the `PATH`, which holds the binaries of `globalPackages`.
 - **Configuration files.** Each check and generator looks for its configuration file at the project root, in the order of the [checks](#checks) and [generators](#generators) tables. A config setting such as `phpstanConfig` names another file and passes it to the tool (`--configuration`, `--config` or `--standard`). The module does not check that the file exists: the tool reports it.
-- **Required but not configured.** When `require` or `require-dev` lists `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes and the generator changes nothing, unless the `tools` setting lists it.
+- **Required but not configured.** When `require` or `require-dev` lists `phpunit/phpunit`, `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes and the generator changes nothing, unless the `tools` setting lists it.
 - **Composer scripts.** The install runs with `--no-scripts`. When `composer.json` has a `post-install-cmd` or a `post-update-cmd` and the `setup` setting is empty, `info` says that they do not run (see [Prepare the project](#prepare-the-project)).
 - **Composer plugins.** The install runs with `--no-scripts`, which skips the scripts of `composer.json` but not the plugins it allows. `phpstan/extension-installer`, for example, writes its configuration during the install.
 
@@ -189,9 +198,9 @@ extensions    bcmath (composer.json or composer.lock), mbstring (composer.json o
 dependencies  locked (composer.lock)
 setup         none
 services      none
-phpunit       phpunit.xml.dist (function, not a check)
 checks        detected from configuration files
   composer-validate  composer.json
+  test               phpunit.xml.dist
   phpstan            phpstan.dist.neon
   phpcs              not configured (no .phpcs.xml, phpcs.xml, .phpcs.xml.dist, phpcs.xml.dist)
   ...
@@ -236,13 +245,14 @@ dagger module settings php version 8.4
 | `setup` | list of strings | none | Shell commands to run in the project once it is installed, in order. See [Prepare the project](#prepare-the-project) |
 | `services` | list of services | none | Services that the checks, generators and functions reach by their hostname. Written in `dagger.toml` only: `dagger module settings` does not know a list of services. See [Services](#services) |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
-| `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
+| `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `test`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
 | `exclude` | list of strings | none | Paths to leave out, on top of the defaults |
 | `phpstanConfig` | string | detected | PHPStan configuration file, relative to the project, passed as `--configuration` |
 | `csFixerConfig` | string | detected | PHP-CS-Fixer configuration file, passed as `--config` |
 | `rectorConfig` | string | detected | Rector configuration file, passed as `--config` |
 | `phpcsConfig` | string | detected | PHP_CodeSniffer ruleset, passed as `--standard` |
 | `magoConfig` | string | detected | Mago configuration file, passed as `--config` |
+| `phpunitArgs` | list of strings | none | Arguments of the `test` check, and of `phpunit` and `coverage` when they are called without `--args` |
 | `phpstanArgs` | list of strings | none | Arguments added to every PHPStan run, including `phpstan-baseline` |
 | `rectorArgs` | list of strings | none | Arguments added to every Rector run |
 | `phpcsArgs` | list of strings | none | Arguments added to every PHP_CodeSniffer run |
@@ -354,7 +364,6 @@ dependencies = "LOWEST"
 
 ```shell
 dagger check --env lowest
-dagger api call --env lowest php phpunit
 ```
 
 Dagger caches a check with no expiry, and the package registry is not one of its inputs. When Composer picks the versions, with `HIGHEST` or with `LOCKED` and no `composer.lock` (a library that ignores its lock), the module asks Composer at every run which versions it would install, with `composer update --no-install`. A release published since the last run changes the answer, and the install and the checks run again; the same answer keeps them cached. `LOWEST` picks the same versions at every run and asks nothing.
@@ -391,7 +400,6 @@ jobs:
         with:
           version: v1.0.0
           verb: check
-      - run: dagger api call php phpunit stdout
 ```
 
 ### A matrix of named environments
@@ -428,7 +436,7 @@ environment = ["SYMFONY_REQUIRE=8.1.*"]
 
 `HIGHEST` runs `composer update --prefer-stable`, so the `dev` row still takes stable releases where they exist. The module itself knows nothing about Symfony: `globalPackages`, `environment` and `phpstanConfig` are generic settings, and the versions come from the environment you write.
 
-A GitHub Actions matrix runs one environment per job. Call the action once per job: it installs the CLI and runs one command, and the next commands run in `run:` steps. A second call of the action fails, because it runs `dagger --silent version` when the CLI is already installed, and the 1.0 CLI refuses that flag.
+A GitHub Actions matrix runs one environment per job. Call the action once per job, and run any other Dagger command in a `run:` step: a second call of the action fails, because it runs `dagger --silent version` when the CLI is already installed, and the 1.0 CLI refuses that flag.
 
 ```yaml
 jobs:
@@ -445,7 +453,6 @@ jobs:
           version: v1.0.0
           verb: check
           args: --env ${{ matrix.env }}
-      - run: dagger api call --env ${{ matrix.env }} php phpunit stdout
 ```
 
 To run several PHP versions in one `dagger check`, install the module once per version, under different names, with a different `version` setting each.
@@ -468,7 +475,7 @@ dagger module settings api path apps/api
 dagger module settings worker path apps/worker
 ```
 
-`dagger check` then runs `api/phpstan`, `worker/phpstan` and the other checks of each project, and `dagger api call api phpunit` runs the tests of one of them.
+`dagger check` then runs `api/test`, `worker/test` and the other checks of each project, and `dagger api call api phpunit --args=...` runs some tests of one of them.
 
 For a repository with many projects, such as a monorepo of components, install the module once and read the path from the environment. Each run covers one project.
 
@@ -586,7 +593,6 @@ $fixes = $php->csFixer()->changeset();
 - Dagger runs Linux containers: keep another tool for the Windows and macOS rows of a matrix.
 - A check with nothing to run passes, and a generator with nothing to run changes nothing. Use `info` and the `tools` setting to see and enforce what runs.
 - `dagger generate` refuses two generators that change the same file: run them one at a time.
-- `dagger check` does not run the tests: call `phpunit`.
 - There is no matrix setting: one run of `dagger check` is one row. See [the matrix recipes](#test-against-several-dependency-sets-or-php-versions).
 - `composer audit` is a function, not a check.
 - `setup` commands do not reach the services of the `services` setting.
