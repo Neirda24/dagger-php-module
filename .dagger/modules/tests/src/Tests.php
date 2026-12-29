@@ -430,6 +430,41 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('The setup commands run in order on the installed project, and one that fails fails the checks')]
+    public function setupPreparesTheProject(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), setup: [
+            'php -r "require \'vendor/autoload.php\'; echo \'one, two\';" > built.txt',
+            'tr a-z A-Z < built.txt > copy.txt',
+        ]);
+        $copy = $php->container()->file('copy.txt')->contents();
+        if ('ONE, TWO' !== $copy) {
+            throw new RuntimeException("setup should have written \"ONE, TWO\" to copy.txt, it wrote \"{$copy}\"");
+        }
+
+        $broken = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), setup: ['echo no such cache >&2; exit 3']);
+        self::assertFails($broken->composerValidate(), 'no such cache', 'composer-validate with a failing setup command');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('info names the Composer scripts that the install skips, until the setup setting is set')]
+    public function hintsAtSkippedScripts(): void
+    {
+        $source = self::project(['name' => 'acme/app', 'scripts' => ['post-install-cmd' => 'touch built.txt', 'cs' => 'php-cs-fixer fix']]);
+        $hint = 'none (the install skips post-install-cmd: put the commands your checks need in the setup setting)';
+
+        $info = PhpModule::php(ws: $this->ws, source: $source)->info();
+        if (false === str_contains($info, $hint)) {
+            throw new RuntimeException("info should say \"{$hint}\", it says:\n{$info}");
+        }
+
+        $set = PhpModule::php(ws: $this->ws, source: $source, setup: ['touch built.txt'])->info();
+        if (false === str_contains($set, 'setup         touch built.txt') || true === str_contains($set, 'skips')) {
+            throw new RuntimeException("info should list the setup command and no hint, it says:\n{$set}");
+        }
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('Building the container runs nothing: only a result asked for runs the commands')]
     public function buildIsLazy(): void
     {

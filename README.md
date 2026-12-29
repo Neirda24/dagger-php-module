@@ -169,6 +169,7 @@ Checks and generators take no arguments: the `phpstanArgs`, `rectorArgs` and `ph
 - **Binaries.** Tools run from `config.bin-dir` of `composer.json`, `vendor/bin` by default.
 - **Configuration files.** Each check and generator looks for its configuration file at the project root, in the order of the [checks](#checks) and [generators](#generators) tables. A config setting such as `phpstanConfig` names another file and passes it to the tool (`--configuration`, `--config` or `--standard`). The module does not check that the file exists: the tool reports it.
 - **Required but not configured.** When `require` or `require-dev` lists `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes and the generator changes nothing, unless the `tools` setting lists it.
+- **Composer scripts.** The install runs with `--no-scripts`. When `composer.json` has a `post-install-cmd` or a `post-update-cmd` and the `setup` setting is empty, `info` says that they do not run (see [Prepare the project](#prepare-the-project)).
 - **Composer plugins.** The install runs with `--no-scripts`, which skips the scripts of `composer.json` but not the plugins it allows. `phpstan/extension-installer`, for example, writes its configuration during the install.
 
 `info` on a library that configures PHPUnit, PHPStan and PHP-CS-Fixer:
@@ -179,6 +180,7 @@ php           8.2: lowest version allowed by require.php "^8.2"
 image         php:8.2-cli
 extensions    bcmath (composer.json or composer.lock), mbstring (composer.json or composer.lock)
 dependencies  locked (composer.lock)
+setup         none
 phpunit       phpunit.xml.dist (function, not a check)
 checks        detected from configuration files
   composer-validate  composer.json
@@ -223,6 +225,7 @@ dagger module settings php version 8.4
 | `minimumStability` | `STABLE`, `RC`, `BETA`, `ALPHA` or `DEV` | the one of `composer.json` | Set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
 | `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install |
+| `setup` | list of strings | none | Shell commands to run in the project once it is installed, in order. See [Prepare the project](#prepare-the-project) |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
 | `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
 | `exclude` | list of strings | none | Paths to leave out, on top of the defaults |
@@ -240,6 +243,22 @@ A setting that is not a container, a directory or a secret can read an environme
 Dagger ignores a misspelled setting when it runs a check. `dagger workspace doctor` reports it.
 
 `source` is a setting too, as `dagger module settings php` shows. It takes a directory, as a path or a `dag://` address, and exists for a calling module that passes the project as a directory (see [Use it from another module](#use-it-from-another-module)). In `dagger.toml`, set `path` instead: it tells the module where the project is in the workspace, which `info` shows and the generators need to write their changes in the right place.
+
+### Prepare the project
+
+An application often needs more than its dependencies before its tests or its linters can run: a warm cache, compiled assets. Composer scripts such as `post-install-cmd` do that on your machine, but the module installs with `--no-scripts`. List the commands in `setup`:
+
+```toml
+[modules.php.settings]
+setup = [
+  "php bin/console cache:clear",
+  "php bin/console importmap:install",
+]
+```
+
+They run in the project directory, one after the other, once the dependencies, the sources and the autoloader are in place. Every check, generator and function starts from the result, `container` included. A command that fails fails them all, with its output. Each command is a shell line, so `&&` and `$VARIABLE` work.
+
+The commands run again when a file of the project changes, as they may read any of them.
 
 ### Private packages
 
@@ -502,7 +521,7 @@ $fixes = $php->csFixer()->changeset();
 ## Limitations
 
 - The official Debian-based `php` images are the default. Alpine images work through `base`, but are not tested.
-- The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. Composer plugins still run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts. An application that builds its cache or its assets in `post-install-cmd`, as Symfony applications do, can fail its tests until it also runs them from `post-autoload-dump`: `"post-autoload-dump": ["@auto-scripts"]`.
+- The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. Composer plugins still run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts. An application that builds its cache or its assets in `post-install-cmd`, as Symfony applications do, lists those commands in the [`setup` setting](#prepare-the-project).
 - Files that `.gitignore` excludes never enter the container, including assets that an earlier CI step built.
 - Dagger runs Linux containers: keep another tool for the Windows and macOS rows of a matrix.
 - A check with nothing to run passes, and a generator with nothing to run changes nothing. Use `info` and the `tools` setting to see and enforce what runs.

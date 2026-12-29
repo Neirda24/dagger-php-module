@@ -23,6 +23,7 @@ use Throwable;
 use function array_diff;
 use function array_filter;
 use function array_intersect;
+use function array_keys;
 use function array_map;
 use function array_merge;
 use function array_pad;
@@ -158,6 +159,14 @@ final class Php
     #[ListOfType('string')]
     private array $phpcsArgs;
 
+    /** @var list<string> */
+    #[ListOfType('string')]
+    private array $setup;
+
+    /** @var list<string> scripts of composer.json that --no-scripts skips */
+    #[ListOfType('string')]
+    private array $skippedScripts = [];
+
     private Dependencies $dependencies;
 
     private bool $customBase;
@@ -176,6 +185,7 @@ final class Php
      * @param list<string> $rectorArgs
      * @param list<string> $phpcsArgs
      * @param list<string> $globalPackages
+     * @param list<string> $setup
      */
     #[DaggerFunction]
     public function __construct(
@@ -238,6 +248,9 @@ final class Php
         array $globalPackages = [],
         #[Doc('minimum-stability for LOWEST and HIGHEST. Empty: the one of composer.json')]
         ?Stability $minimumStability = null,
+        #[ListOfType('string')]
+        #[Doc('Shell commands to run in the project once it is installed, such as the build of a cache or of assets')]
+        array $setup = [],
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
@@ -256,6 +269,7 @@ final class Php
         $this->phpstanArgs = $phpstanArgs;
         $this->rectorArgs = $rectorArgs;
         $this->phpcsArgs = $phpcsArgs;
+        $this->setup = $setup;
 
         $excluded = array_merge(self::DEFAULT_EXCLUDE, $exclude);
         $project = null === $source
@@ -283,6 +297,9 @@ final class Php
             $globalPackages,
             $minimumStability,
         );
+        foreach ($setup as $command) {
+            $this->env = $this->env->withExec(['sh', '-c', $command]);
+        }
     }
 
     #[DaggerFunction]
@@ -303,6 +320,7 @@ final class Php
             "image         {$image}",
             'extensions    ' . ([] === $extensions ? 'none to install' : implode(', ', $extensions)),
             "dependencies  {$this->dependencies->value} ({$lock})",
+            'setup         ' . $this->describeSetup(),
             'phpunit       ' . ('' === $this->phpunitConfig ? 'no PHPUnit configuration' : "{$this->phpunitConfig} (function, not a check)"),
             "checks        {$tools}",
             '  composer-validate  ' . (true === $this->hasComposerJson ? 'composer.json' : 'no composer.json'),
@@ -540,6 +558,11 @@ final class Php
         $this->binDir = $composerProject->binDir();
         $this->vendorDir = $composerProject->vendorDir();
         $this->requiredToolPackages = $composerProject->required(array_values(array_unique(array_merge(...array_values(self::TOOL_PACKAGES)))));
+
+        $scripts = $composer['scripts'] ?? null;
+        $this->skippedScripts = true === is_array($scripts)
+            ? array_values(array_intersect(['post-install-cmd', 'post-update-cmd'], array_keys($scripts)))
+            : [];
 
         $name = $composer['name'] ?? null;
         $this->projectName = true === is_string($name) ? $name : $this->where();
@@ -892,6 +915,17 @@ final class Php
         }
 
         return $after->directory($below)->changes($before->directory($below));
+    }
+
+    private function describeSetup(): string
+    {
+        if ([] !== $this->setup) {
+            return implode(' && ', $this->setup);
+        }
+
+        return [] === $this->skippedScripts
+            ? 'none'
+            : 'none (the install skips ' . implode(' and ', $this->skippedScripts) . ': put the commands your checks need in the setup setting)';
     }
 
     private static function noChanges(): Changeset

@@ -115,6 +115,16 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("setupPreparesTheProject", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The setup commands run in order on the installed project, and one that fails fails the checks")
+            .withCheck
+        )
+        .withFunction(
+          function("hintsAtSkippedScripts", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("info names the Composer scripts that the install skips, until the setup setting is set")
+            .withCheck
+        )
+        .withFunction(
           function("buildIsLazy", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("Building the container runs nothing: only a result asked for runs the commands")
             .withCheck

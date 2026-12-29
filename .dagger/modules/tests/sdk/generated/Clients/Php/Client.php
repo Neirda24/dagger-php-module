@@ -38,6 +38,7 @@ final class Client
         ?string $magoConfig = '',
         ?array $globalPackages = [],
         ?PhpStability $minimumStability = null,
+        ?array $setup = [],
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);
@@ -111,6 +112,9 @@ final class Client
         }
         if (null !== $minimumStability) {
         $innerQueryBuilder->setArgument('minimumStability', $minimumStability);
+        }
+        if (null !== $setup) {
+        $innerQueryBuilder->setArgument('setup', $setup);
         }
         return new \Dagger\Clients\Php\Php($__client, (new \Dagger\GraphQl\QueryBuilderChain())->chain($innerQueryBuilder));
     }
