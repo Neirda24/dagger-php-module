@@ -43,6 +43,7 @@ dagger shell php/container        # open a shell in the project container
 | --- | --- | --- |
 | `php/composer-validate` | `composer validate --no-check-publish`, plus `--no-check-lock` with `LOWEST` and `HIGHEST` | A `composer.json` exists. Without one the check fails and names the `path` setting |
 | `php/test` | The `phpunit` function, without arguments | `phpunit.xml`, `phpunit.dist.xml` or `phpunit.xml.dist` exists, or `phpunitArgs` is set. See [Run the tests](#run-the-tests) |
+| `php/commands` | Each command of the `commands` setting | `commands` is set. See [Run the commands of your project](#run-the-commands-of-your-project) |
 | `php/phpstan` | `vendor/bin/phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon` exists, or `phpstanConfig` is set |
 | `php/phpcs` | `vendor/bin/phpcs -q` | `.phpcs.xml`, `phpcs.xml`, `.phpcs.xml.dist` or `phpcs.xml.dist` exists, or `phpcsConfig` is set |
 | `php/mago-lint` | `vendor/bin/mago lint` | A Mago configuration file exists, or `magoConfig` is set |
@@ -145,12 +146,38 @@ phpunitArgs = ["--testsuite", "unit"]
 
 `dagger api call php phpunit` exits with an error when a test fails; it needs no trailing `sync` or `stdout`. It requires no PHPUnit configuration file, so a path in `--args` works without one.
 
-A project that does not want its tests in `dagger check`, or runs them with another tool than PHPUnit, skips the check:
+A project that does not want its tests in `dagger check` skips the check. One that runs them with another tool than PHPUnit also gives the command of that tool to the [`commands` setting](#run-the-commands-of-your-project):
 
 ```toml
+[modules.php.settings]
+commands = ["vendor/bin/pest"]
+
 [modules.php.check]
 skip = ["test"]
 ```
+
+## Run the commands of your project
+
+The linters of your framework, or a script of your project, need no code: list their commands.
+
+```toml
+[modules.php.settings]
+commands = [
+  "php bin/console lint:yaml config --parse-tags",
+  "php bin/console lint:twig templates",
+  "php bin/console lint:container",
+]
+```
+
+`dagger check` runs them as one check, `php/commands`, one after the other in the project container. Each command is a shell line that starts from the same container, so it does not see what another one wrote. A command that fails does not stop the next ones: the check names all those that failed, each with its output.
+
+To run one command by hand, use the same container:
+
+```shell
+dagger shell php/container -c 'php bin/console lint:yaml config'
+```
+
+A command that passes does not run again until a file or a setting of the project changes. Keep out of `commands` one whose result changes with time, such as `composer audit`.
 
 ## Functions
 
@@ -201,6 +228,7 @@ services      none
 checks        detected from configuration files
   composer-validate  composer.json
   test               phpunit.xml.dist
+  commands           not configured (no commands setting)
   phpstan            phpstan.dist.neon
   phpcs              not configured (no .phpcs.xml, phpcs.xml, .phpcs.xml.dist, phpcs.xml.dist)
   ...
@@ -243,9 +271,10 @@ dagger module settings php version 8.4
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
 | `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install. Their binaries run when the project does not have the tool |
 | `setup` | list of strings | none | Shell commands to run in the project once it is installed, in order. See [Prepare the project](#prepare-the-project) |
+| `commands` | list of strings | none | Shell commands of the `commands` check. See [Run the commands of your project](#run-the-commands-of-your-project) |
 | `services` | list of services | none | Services that the checks, generators and functions reach by their hostname. Written in `dagger.toml` only: `dagger module settings` does not know a list of services. See [Services](#services) |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
-| `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `test`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
+| `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `test`, `commands`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
 | `exclude` | list of strings | none | Paths to leave out, on top of the defaults |
 | `phpstanConfig` | string | detected | PHPStan configuration file, relative to the project, passed as `--configuration` |
 | `csFixerConfig` | string | detected | PHP-CS-Fixer configuration file, passed as `--config` |
@@ -490,7 +519,7 @@ COMPONENT=src/Mailer dagger check
 
 ## Add your own checks
 
-A check that this module does not have, such as a linter of your framework, goes in a module of your project. It takes the project container from this module, with PHP, the extensions and the dependencies installed.
+The [`commands` setting](#run-the-commands-of-your-project) covers most of what this module does not have. Write a module of your project when you want a check with its own name in `dagger check -l`, a generator, or another container. It takes the project container from this module, with PHP, the extensions and the dependencies installed.
 
 ```shell
 dagger module install github.com/dagger/php-sdk@v1.9.0

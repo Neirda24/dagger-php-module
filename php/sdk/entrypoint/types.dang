@@ -24,6 +24,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("commands", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("Run each command of the commands setting, and name all those that fail")
+            .withCheck
+        )
+        .withFunction(
           function("phpstan", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("Run PHPStan, when phpstan.neon, phpstan.neon.dist or phpstan.dist.neon exists or the phpstanConfig setting names a file. Arguments come from the phpstanArgs setting")
             .withCheck
@@ -91,7 +96,7 @@ type ModuleTypes {
             .withArg("dependencies", typeDef.withEnum("Dependencies"), description: "How Composer installs the dependencies: LOCKED runs composer install, LOWEST composer update --prefer-lowest --prefer-stable, HIGHEST composer update --prefer-stable", defaultValue: ("\"Locked\"" :: Dagger.JSON!))
             .withArg("installFlags", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Extra flags for composer install or composer update", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("composerAuth", typeDef.withOptional(true).withObject("Secret"), description: "Value of COMPOSER_AUTH, for private packages")
-            .withArg("tools", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Checks and generators to run: composer-validate, test, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails", defaultValue: ("[]" :: Dagger.JSON!))
+            .withArg("tools", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Checks and generators to run: composer-validate, test, commands, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("exclude", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("phpstanArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Arguments added to every PHPStan run", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("rectorArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Arguments added to every Rector run", defaultValue: ("[]" :: Dagger.JSON!))
@@ -106,6 +111,7 @@ type ModuleTypes {
             .withArg("setup", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands to run in the project once it is installed, such as the build of a cache or of assets", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("services", typeDef.withListOf(typeDef.withObject("Service")), description: "Services that the checks, generators and functions reach by their hostname, such as a database", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("phpunitArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Arguments of the test check, and of the phpunit and coverage functions when they are called without any", defaultValue: ("[]" :: Dagger.JSON!))
+            .withArg("commands", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands of the commands check, such as the linters of a framework", defaultValue: ("[]" :: Dagger.JSON!))
         ),
       typeDef.withEnum("Dependencies", description: "How Composer installs the dependencies")
         .withEnumMember("Locked", value: "locked", description: "composer install")

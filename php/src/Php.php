@@ -17,6 +17,7 @@ use Dagger\File;
 use Dagger\Secret;
 use Dagger\Service;
 use Dagger\Workspace;
+use GraphQL\Exception\QueryError;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -31,6 +32,7 @@ use function array_pad;
 use function array_unique;
 use function array_values;
 use function bin2hex;
+use function count;
 use function dirname;
 use function escapeshellarg;
 use function explode;
@@ -65,7 +67,7 @@ final class Php
     private const INI_DIR = '/etc/dagger-php';
     private const COMPOSER_HOME = '/composer';
     private const RESOLUTION_VARIABLE = 'DAGGER_PHP_RESOLUTION';
-    private const TOOLS = ['composer-validate', 'test', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
+    private const TOOLS = ['composer-validate', 'test', 'commands', 'phpstan', 'cs-fixer', 'rector', 'phpcs', 'mago-lint', 'mago-analyze', 'mago-format'];
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
     private const PHPUNIT_CONFIGS = ['phpunit.xml', 'phpunit.dist.xml', 'phpunit.xml.dist'];
     private const PHPSTAN_CONFIGS = ['phpstan.neon', 'phpstan.neon.dist', 'phpstan.dist.neon'];
@@ -176,6 +178,10 @@ final class Php
     #[ListOfType('string')]
     private array $setup;
 
+    /** @var list<string> */
+    #[ListOfType('string')]
+    private array $commands;
+
     /** @var list<string> hostnames of the services setting */
     #[ListOfType('string')]
     private array $serviceNames = [];
@@ -205,6 +211,7 @@ final class Php
      * @param list<string> $setup
      * @param list<Service> $services
      * @param list<string> $phpunitArgs
+     * @param list<string> $commands
      */
     #[DaggerFunction]
     public function __construct(
@@ -238,7 +245,7 @@ final class Php
         #[Doc('Value of COMPOSER_AUTH, for private packages')]
         ?Secret $composerAuth = null,
         #[ListOfType('string')]
-        #[Doc('Checks and generators to run: composer-validate, test, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails')]
+        #[Doc('Checks and generators to run: composer-validate, test, commands, phpstan, phpcs, mago-lint, mago-analyze, cs-fixer, rector, mago-format. Empty: every one whose configuration file is found. A listed one without its configuration fails')]
         array $tools = [],
         #[ListOfType('string')]
         #[Doc('Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules')]
@@ -276,6 +283,9 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Arguments of the test check, and of the phpunit and coverage functions when they are called without any')]
         array $phpunitArgs = [],
+        #[ListOfType('string')]
+        #[Doc('Shell commands of the commands check, such as the linters of a framework')]
+        array $commands = [],
     ) {
         $this->root = null === $source ? self::resolveRoot($ws, $path) : '';
         $this->cwd = null === $source ? '/' . trim($ws->cwd(), '/') : '/';
@@ -296,6 +306,7 @@ final class Php
         $this->rectorArgs = $rectorArgs;
         $this->phpcsArgs = $phpcsArgs;
         $this->setup = $setup;
+        $this->commands = $commands;
 
         $excluded = array_merge(self::DEFAULT_EXCLUDE, $exclude);
         $project = null === $source
@@ -358,6 +369,7 @@ final class Php
             "checks        {$tools}",
             '  composer-validate  ' . (true === $this->hasComposerJson ? 'composer.json' : 'no composer.json'),
             '  test               ' . $this->found('test', $this->testTrigger(), self::PHPUNIT_CONFIGS, 'phpunitArgs'),
+            '  commands           ' . $this->found('commands', $this->commandCount(), ['commands setting'], 'commands'),
             '  phpstan            ' . $this->found('phpstan', $this->phpstanConfig, self::PHPSTAN_CONFIGS, 'phpstanConfig'),
             '  phpcs              ' . $this->found('phpcs', $this->phpcsConfig, self::PHPCS_CONFIGS, 'phpcsConfig'),
             '  mago-lint          ' . $this->found('mago-lint', $this->magoConfig, self::MAGO_CONFIGS, 'magoConfig'),
@@ -403,6 +415,31 @@ final class Php
         }
 
         $this->phpunit()->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('Run each command of the commands setting, and name all those that fail')]
+    public function commands(): void
+    {
+        if (false === $this->shouldRun('commands', $this->commandCount(), ['a commands setting'])) {
+            return;
+        }
+
+        // A project that does not build fails here once, rather than at every command.
+        $this->env->sync();
+
+        $failed = [];
+        foreach ($this->commands as $command) {
+            try {
+                $this->env->withExec(['sh', '-c', $command])->sync();
+            } catch (QueryError $error) {
+                $failed[] = "- {$command} ({$error->getMessage()})";
+            }
+        }
+
+        if ([] !== $failed) {
+            throw new RuntimeException(count($failed) . ' of ' . count($this->commands) . " commands failed:\n" . implode("\n", $failed));
+        }
     }
 
     #[DaggerFunction, Check]
@@ -757,6 +794,11 @@ final class Php
             Dependencies::Lowest => ['composer', 'update', '--prefer-lowest', '--prefer-stable'],
             Dependencies::Highest => ['composer', 'update', '--prefer-stable'],
         };
+    }
+
+    private function commandCount(): string
+    {
+        return [] === $this->commands ? '' : count($this->commands) . ' from the commands setting';
     }
 
     // What makes the test check run: a configuration file, the phpunitArgs setting, or both.

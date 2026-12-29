@@ -68,6 +68,15 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
+     * Run each command of the commands setting, and name all those that fail
+     */
+    public function commands(): \Dagger\Check
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('commands');
+        return new \Dagger\Check($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
      * Run PHPStan, when phpstan.neon, phpstan.neon.dist or phpstan.dist.neon exists or the phpstanConfig setting names a file. Arguments come from the phpstanArgs setting
      */
     public function phpstan(): \Dagger\Check

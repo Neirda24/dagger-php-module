@@ -145,6 +145,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("commandsReportEveryFailure", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The commands check runs every command on the prepared project, and names all those that fail")
+            .withCheck
+        )
+        .withFunction(
           function("reachesServices", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("The project container reaches a service of the services setting by its hostname, and info names it")
             .withCheck

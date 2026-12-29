@@ -8,7 +8,7 @@ One module, `php`, exposes one object, `Php`. Its constructor reads the project'
 
 | Role | Functions | Contract |
 |---|---|---|
-| Check | `composer-validate`, `test`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze` | No argument, returns `void`. A tool check passes as a no-op when its tool is not configured. `test` calls the `phpunit` function without arguments |
+| Check | `composer-validate`, `test`, `commands`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze` | No argument, returns `void`. A tool check passes as a no-op when its tool is not configured. `test` calls the `phpunit` function without arguments, and `commands` runs the commands of a setting |
 | Generator | `cs-fixer`, `rector`, `mago-format` | Returns the fixes as a `Changeset`, empty when its tool is not configured; `dagger check` runs its `stale` check |
 | Function | `info`, `container`, `phpunit`, `coverage`, `phpstan-baseline`, `composer-audit` | Called with `dagger api call`, or from another module |
 

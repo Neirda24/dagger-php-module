@@ -233,6 +233,7 @@ final class Tests
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
         self::assertPasses($php->test(), 'test');
+        self::assertPasses($php->commands(), 'commands');
         self::assertPasses($php->phpstan(), 'phpstan');
         self::assertPasses($php->phpcs(), 'phpcs');
         self::assertPasses($php->magoLint(), 'mago-lint');
@@ -273,12 +274,14 @@ final class Tests
     #[Doc('A check or generator listed in the tools setting fails when its configuration file is missing, one left out does nothing, an unknown name fails')]
     public function toolsSettingIsStrict(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan', 'test']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan', 'test', 'commands']);
         self::assertFails($php->phpstan(), 'phpstan needs', 'phpstan');
         self::assertFails($php->test(), 'test needs phpunit.xml', 'test');
+        self::assertFails($php->commands(), 'commands needs a commands setting', 'commands');
 
-        $phpcs = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), tools: ['phpcs']);
+        $phpcs = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), tools: ['phpcs'], commands: ['false']);
         self::assertPasses($phpcs->test(), 'test left out of tools');
+        self::assertPasses($phpcs->commands(), 'commands left out of tools');
         self::assertPasses($phpcs->csFixer()->stale(), 'cs-fixer left out of tools');
         self::assertPasses($phpcs->rector()->stale(), 'rector left out of tools');
         self::assertPasses($phpcs->magoFormat()->stale(), 'mago-format left out of tools');
@@ -514,6 +517,24 @@ final class Tests
 
         $broken = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), setup: ['echo no such cache >&2; exit 3']);
         self::assertFails($broken->composerValidate(), 'no such cache', 'composer-validate with a failing setup command');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The commands check runs every command on the prepared project, and names all those that fail')]
+    public function commandsReportEveryFailure(): void
+    {
+        $passing = PhpModule::php(
+            ws: $this->ws,
+            source: $this->fixture('minimal'),
+            environment: ['EXPECTED=built'],
+            setup: ['echo built > cache.txt'],
+            commands: ['test "$(cat cache.txt)" = "$EXPECTED"', 'php -v'],
+        );
+        self::assertPasses($passing->commands(), 'commands');
+
+        $failing = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), commands: ['exit 3', 'true', 'exit 4']);
+        self::assertFails($failing->commands(), "2 of 3 commands failed:\n- exit 3 (exit code: 3", 'commands');
+        self::assertFails($failing->commands(), "\n- exit 4 (exit code: 4", 'commands after a first failure');
     }
 
     #[DaggerFunction, Check]

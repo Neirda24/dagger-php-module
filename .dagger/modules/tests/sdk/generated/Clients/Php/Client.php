@@ -41,6 +41,7 @@ final class Client
         ?array $setup = [],
         ?array $services = null,
         ?array $phpunitArgs = [],
+        ?array $commands = [],
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);
@@ -123,6 +124,9 @@ final class Client
         }
         if (null !== $phpunitArgs) {
         $innerQueryBuilder->setArgument('phpunitArgs', $phpunitArgs);
+        }
+        if (null !== $commands) {
+        $innerQueryBuilder->setArgument('commands', $commands);
         }
         return new \Dagger\Clients\Php\Php($__client, (new \Dagger\GraphQl\QueryBuilderChain())->chain($innerQueryBuilder));
     }
