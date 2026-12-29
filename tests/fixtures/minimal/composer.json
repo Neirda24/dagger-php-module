@@ -1,0 +1,9 @@
+{
+    "name": "fixture/minimal",
+    "description": "Project with no tool configured at all.",
+    "license": "MIT",
+    "type": "project",
+    "require": {
+        "php": ">=8.3"
+    }
+}

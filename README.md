@@ -1,447 +1,350 @@
-# Dagger PHP SDK
+# PHP
 
-You will require the Dagger engine setup locally.
-This guide assumes you have dagger up and running.
+A Dagger module that runs the toolchain of any PHP project. It reads `composer.json` and `composer.lock` to pick the PHP version and the extensions, installs the dependencies, and runs each tool the project configures: PHPUnit, PHPStan, PHP_CodeSniffer, Mago, PHP-CS-Fixer and Rector. `dagger check` runs everything, `dagger generate` applies the fixes, and each tool also runs alone, with the arguments you give it.
 
-## Word of Warning
+## Install
 
-Do not submit your modules to packagist.
-As composer dependencies; they will not work the way you expect.
+You need the [Dagger CLI](https://docs.dagger.io/install) v1.0.0 or later, and a container runtime such as Docker. From the root of your project:
 
-The intended workflow for reusable modules is to install them through the Dagger CLI.
-
-## Quickstart
-
-### Initialise the module
-
-To initialise the module, call the following:
-
-```
-dagger init --sdk="php" <path-to-module>
+```shell
+dagger module install github.com/Neirda24/dagger-php-module/php@main
 ```
 
-This will create a `dagger.json` configuration file.
+Commit the `dagger.toml` and `dagger.lock` it writes. No version is tagged yet: pin one when there is. A project that still has the `dagger.json` of Dagger 0.x runs `dagger workspace migrate` first.
 
-The `path-to-module` argument can be omitted and the module will be initialised where the command was called from.
+## Use it
 
-### Setup The Development Environment
-
-To set up the development environment, call the following:
-
-```
-dagger develop -m <path-to-module>
-```
-
-This will generate a copy of the classes available to you from the SDK. Making it easier to see what you have to work with. It will also generate a `src/` directory if it does not exist, this is required; this is where Dagger searches for available functions.
-
-The `-m` flag must be a git url or relative file path. The argument may be omitted if the command is called within the directory containing your module's `dagger.json`
-
-### Check Module Functions
-
-You can find out what methods are available by calling the following:
-
-```
-dagger functions -m <path-to-module>
+```shell
+dagger api call php info                                    # what the module found, and what each check will run
+dagger check                                                # every check
+dagger check php/test php/phpstan                           # some of them
+dagger check --since=main                                   # the checks that your changes affect
+dagger generate                                             # apply the fixes, after a preview
+dagger api call php phpstan --args=src/Mailer               # one tool, with your arguments
+dagger api call php phpunit --args=--filter,Mailer stdout   # some tests
+dagger shell php/container                                  # a shell in the project, with PHP and its dependencies
 ```
 
-You should find two functions:
-- echo
-- grep-dir
+Start with `info` when a tool does not run as you expect.
 
-These functions are written within `src/Example.php`.
-This aptly named file demonstrates how DaggerFunctions should be written.
+| Check | Runs | When it finds | Default arguments |
+| --- | --- | --- | --- |
+| `php/composer-validate` | `composer validate --no-check-publish` | Always. It fails without a `composer.json` | |
+| `php/composer-audit` | `composer audit --locked`, again at every run | A package in `composer.json` | |
+| `php/test` | The `phpunit` function | `phpunit.xml`, `phpunit.dist.xml` or `phpunit.xml.dist` | `phpunitArgs` |
+| `php/phpstan` | `phpstan analyse --no-progress` | `phpstan.neon`, `phpstan.neon.dist` or `phpstan.dist.neon`, with or without a leading dot | `phpstanArgs` |
+| `php/phpcs` | `phpcs -q` | `.phpcs.xml`, `phpcs.xml`, `.phpcs.xml.dist` or `phpcs.xml.dist` | `phpcsArgs` |
+| `php/mago-lint`, `php/mago-analyze` | `mago lint`, `mago analyze` | `mago.toml`, or another name Mago reads | |
+| `php/commands` | [The commands of your project](#your-own-commands) | The `commands` setting | |
 
-```php
-<?php
+| Generator | Runs | When it finds | Default arguments |
+| --- | --- | --- | --- |
+| `php/cs-fixer` | `php-cs-fixer fix` | `.php-cs-fixer.php` or `.php-cs-fixer.dist.php` | `csFixerArgs` |
+| `php/rector` | `rector process --no-progress-bar` | `rector.php` or `rector.dist.php` | `rectorArgs` |
+| `php/mago-format` | `mago format` | `mago.toml`, or another name Mago reads | |
 
-// ...
+`dagger check` also runs each generator, as `php/cs-fixer/stale` for example: it fails while there are fixes to apply, and shows them as a patch. `dagger check --generated=false` leaves those out.
 
-use function Dagger\dag;
+A tool runs when its configuration file is at the root of the project, or when its default arguments are set. Otherwise its check passes without running anything, as Dagger has no "skipped" status, and its generator changes nothing.
 
-#[DaggerObject]
-class Example
-{
-     #[DaggerFunction]
-     #[Doc('Echo the value to standard output')]
-     public function containerEcho(string $stringArg): Container
-     {
-         return dag()
-             ->container()
-             ->from('alpine:latest')
-             ->withExec(['echo', $value]);
-     }
-
-     // ...
-}
-```
-
-You'll notice it uses a function called `dag`; this is how you get the currently connected instance of the Dagger Client.
-
-### Call Module Functions
-
-```text
-dagger call -m <path-to-module> container-echo --string-arg="hello world"
-```
-
-## How Dagger Finds Available Functions
-
-Dagger searches your `src/` directory for `Dagger Objects`, when it finds `Dagger Objects`, it searches them for `Dagger Functions`.
-
-That's it.
-So you only need to know how to define a `Dagger Object` and a `Dagger Function`.
-
-### Dagger Objects
-
-A `Dagger Object` is any class with the `#[DaggerObject]` Attribute.
-
-```php
-<?php
-
-namespace DaggerModule;
-
-use Dagger\Attribute\DaggerObject;
-
-#[DaggerObject]
-class Example
-{
-}
-```
-
-That's a `Dagger Object` technically, albeit useless without any `Dagger Functions`.
-
-### Dagger Functions
-
-A `Dagger Function` is a **public** method on a `Dagger Object` with the `#[DaggerFunction]` Attribute.
-If you want to add a doc-string for your function use the `#[Doc]` Attribute.
-
-Use the following examples for reference:
-
-```php
-<?php
-
-namespace DaggerModule;
-
-use Dagger\Attribute\DaggerFunction;
-use Dagger\Attribute\DaggerObject;
-use Dagger\Attribute\Doc;
-
-#[DaggerObject]
-class Example
-{
-    #[DaggerFunction]
-    public function myCoolDaggerFunction(): void
-    {
-        /**
-         * This is a Dagger Function:
-         * - It has public visibility.
-         * - It has the DaggerFunction Attribute.
-         */
-    }
-
-    #[DaggerFunction]
-    #[Doc('documentation for the function')]
-    public function myDocumentedDaggerFunction(): void
-    {
-        /**
-         * This is a Dagger Function:
-         * - It has public visibility.
-         * - It has the DaggerFunction Attribute.
-         */
-    }
-
-    private function myPublicMethod(): void
-    {
-        /**
-         * This is not a Dagger Function:
-         * - It is missing the DaggerFunction Attribute.
-         */
-    }
-
-    #[DaggerFunction]
-    private function myPrivateMethodWithAPointlessAttribute(): void
-    {
-        /**
-         * This is not a Dagger Function:
-         * - It has private visibility.
-         */
-    }
-
-    private function myPrivateMethod(): void
-    {
-        /**
-         * This is not a Dagger Function:
-         * - It has private visibility.
-         * - It is missing the DaggerFunction Attribute.
-         */
-    }
-}
-```
-
-#### Constructor
-
-You can expose PHP's magic method `__construct` as a `DaggerFunction`.
-If you do this, Dagger will use it as a constructor.
-
-This is only applicable to the base class of your Module: the class named identically to your Module.
-
-Let's say your module, among other things can run tests on a given source directory.
-It may look like this:
-
-```php
-#[DaggerObject]
-final class MyModule
-{
-    #[DaggerFunction]
-    public function test(Directory $source): Container
-    {
-        // ...
-    }
-
-    // ...
-```
-
-We could then call tests like so:
-
-```
-dagger call test --dir="path/to/dir"
-```
-
-But if multiple methods require a source directory, it may be better to supply a constructor.
-
-```php
-#[DaggerObject]
-final class MyModule
-{
-    #[DaggerFunction]
-    public function __construct(
-        public Directory $source
-    ) {
-    }
-
-    #[DaggerFunction]
-    public function test(): Container
-    {
-        // ...
-    }
-
-    // ...
-```
-
-We could then call tests like so:
-
-```
-dagger call --dir="path/to/dir" test
-```
+The binary is the one of the project's `vendor/bin`, then of `globalPackages`, then of the image. A configured tool found nowhere fails with `executable file not found`.
 
 ### Arguments
 
-All parameters on a `Dagger Function` are considered providable arguments,
-If you want to add a doc-string for your argument use the `#[Doc]` Attribute.
+The default arguments of a tool are a setting of your project, in `dagger.toml`:
 
-If any of your arguments, or return values, are arrays. Please see the section on [Lists](#lists)
+```toml
+[modules.php.settings]
+phpunitArgs = ["--testsuite", "unit"]
+phpstanArgs = ["--configuration=phpstan.ci.neon", "--memory-limit=1G"]
+```
 
-Use the following examples for reference:
+`dagger check` uses them. Called by hand, every tool takes `--args`, which replaces them:
+
+```shell
+dagger api call php phpunit --args=--testsuite,integration stdout
+dagger api call php phpcs --args=--report=summary
+dagger api call php rector --args=src/Mailer changeset              # preview, then apply
+```
+
+`--args` splits its value on commas. An argument that holds one goes between double quotes: `--args='"--filter=/a{1,2}/"'`.
+
+`phpunit` returns its container, so you can also read a file it writes when the tests pass: `phpunit --args=--log-junit,/tmp/junit.xml file --path=/tmp/junit.xml export --path=junit.xml`.
+
+### Leave a check out
+
+```toml
+[modules.php.check]
+skip = ["composer-audit"]
+
+[modules.php.generate]
+skip = ["cs-fixer"]          # and its stale check
+```
+
+Dagger ignores a name that matches nothing: `dagger check -l` shows what remains.
+
+### Reports
+
+```shell
+dagger api call php coverage export --path=coverage                            # HTML and clover.xml, with pcov or xdebug in extensions
+dagger api call php phpstan-baseline export --path=phpstan-baseline.neon       # the current errors
+```
+
+## Prepare the project
+
+An application often needs more than its dependencies: a warm cache, compiled assets, a database. The install skips the scripts of `composer.json` (`--no-scripts`), and `info` names those your project declares. List the commands your checks need in `setup`:
+
+```toml
+[modules.php.settings]
+extensions = ["intl"]
+environment = ["APP_ENV=test"]
+setup = [
+  "php bin/console cache:clear",
+  "php bin/console importmap:install",
+]
+```
+
+Each command is a shell line. They run in order on the installed project, and every check, generator and function starts from the result. They run again when a file of the project changes.
+
+### Private packages
+
+```toml
+[modules.php.settings]
+composerAuth = "env://COMPOSER_AUTH"
+```
+
+```shell
+export COMPOSER_AUTH='{"github-oauth":{"github.com":"..."}}'
+```
+
+### Services
+
+Tests that need a database, or another server, take it from a module of your project:
+
+```shell
+dagger module install github.com/dagger/php-sdk@v1.9.0
+dagger module init php --name services
+```
 
 ```php
-<?php
-
+// .dagger/modules/services/src/Services.php
 namespace DaggerModule;
 
 use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
-use Dagger\Attribute\Doc;
+use Dagger\Service;
+
+use function Dagger\core;
 
 #[DaggerObject]
-class Example
+final class Services
 {
-     //...
-
-     #[DaggerFunction]
-     public function myCoolDaggerFunction(
-         string $value,
-     ): string {
-         // do something...
-     }
-
-     #[DaggerFunction]
-     public function myEquallyCoolDaggerFunction(
-         #[Argument]
-         string $value,
-     ): string {
-         // do something...
-     }
-
-     #[DaggerFunction]
-     #[Doc('documentation for function')]
-     public function myWellDocumentedDaggerFunction(
-         #[Doc('documentation for argument')]
-         string $value,
-     ): string {
-         // do something...
-     }
-
-     // ...
+    #[DaggerFunction]
+    public function database(): Service
+    {
+        return core()->container()->from('postgres:17-alpine')
+            ->withEnvVariable('POSTGRES_USER', 'app')
+            ->withEnvVariable('POSTGRES_PASSWORD', 'app')
+            ->withExposedPort(5432)
+            ->asService(useEntrypoint: true)
+            ->withHostname('database');
+    }
 }
 ```
 
-#### Lists
+Run `dagger generate`, then name the service in `dagger.toml`:
 
-Lists must have their subtype specified.
-Specifying subtypes on arguments MUST be done using the `ListOfType` attribute, do not rely on annotations for this.
+```toml
+[modules.php.settings]
+environment = ["DATABASE_URL=postgresql://app:app@database:5432/app"]
+services = ["dag://#Services.database"]
+```
+
+A service starts empty, and the `setup` commands do not reach it: their result is cached, so what they write to a database would be missing from the next run. Create the schema where the tests start, such as the PHPUnit bootstrap.
+
+## Your own commands
+
+The linters of your framework, another test runner or a script need no code:
+
+```toml
+[modules.php.settings]
+commands = [
+  "php bin/console lint:yaml config --parse-tags",
+  "php bin/console lint:container",
+  "pest",
+]
+```
+
+The `php/commands` check runs them all, each from the same container, and names every one that fails. To run one by hand: `dagger shell php/container -c 'php bin/console lint:container'`.
+
+When you want a check with its own name, a generator or another container, write a module of your project. It receives the project container, with the settings of `dagger.toml` and of `--env`:
+
+```shell
+dagger module init php --name ci
+```
 
 ```php
-<?php
-
+// .dagger/modules/ci/src/Ci.php
 namespace DaggerModule;
 
+use Dagger\Attribute\Check;
 use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
-use Dagger\Attribute\Doc;
-use Dagger\Attribute\ListOfType;
+use Dagger\Container;
 
 #[DaggerObject]
-class Example
+final class Ci
 {
-     #[DaggerFunction('The subtype of an array MUST be specified')]
-     public function myInvalidList(
-         array $value,
-     ): string {
-         // do something...
-     }
+    #[DaggerFunction]
+    public function __construct(private readonly Container $php)
+    {
+    }
 
-     /**
-     * @param int[] $value
-     */
-     #[DaggerFunction]
-     #[Doc('Annotations are not supported')]
-     public function myStillInvalidList(
-         array $value,
-     ): string {
-         // do something...
-     }
-
-     #[DaggerFunction]
-     #[Doc('ListOfType attribute is supported')]
-     public function myValidList(
-         #[ListOfType('int')]
-         array $value,
-     ): string {
-         // do something...
-     }
-
-     // ...
+    #[DaggerFunction, Check]
+    public function lintYaml(): void
+    {
+        $this->php->withExec(['php', 'bin/console', 'lint:yaml', 'config'])->sync();
+    }
 }
 ```
 
-Specifying subtypes on return values MUST be done using the `ReturnsListOfType` attribute, do not rely on annotations for this.
+```shell
+dagger generate
+dagger module settings ci php 'dag://#Php.container'
+dagger check ci/lint-yaml
+```
+
+- Keep it apart from the module that provides your `services`: each would wait for the other, and Dagger stops with `recursive call detected`.
+- A library that ignores `composer.lock` in its `.gitignore` hides the one of this module too, and the next `dagger generate` fails with `Cannot update only a partial set of packages`. Add `!/composer.lock` to `.dagger/modules/ci/.gitignore`.
+
+## Continuous integration
+
+```yaml
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0
+          verb: check
+```
+
+Call the action once per job, and run any other Dagger command in a `run:` step: a second call fails with the 1.0 CLI.
+
+### Matrix
+
+An environment overlays the settings. One row of the matrix is one environment, which you can also run on your machine with `dagger check --env sf64`. Here, a Symfony bundle is tested on two versions of Symfony: `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version.
+
+```toml
+[modules.php.settings]
+dependencies = "HIGHEST"
+globalPackages = ["symfony/flex"]
+
+[env.lowest.modules.php.settings]
+dependencies = "LOWEST"
+
+[env.sf64.modules.php.settings]
+version = "8.2"
+environment = ["SYMFONY_REQUIRE=6.4.*"]
+phpstanArgs = ["--configuration=phpstan-6.4.dist.neon"]
+
+[env.sf81-dev.modules.php.settings]
+version = "8.4"
+minimumStability = "dev"
+environment = ["SYMFONY_REQUIRE=8.1.*"]
+```
+
+```yaml
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [lowest, sf64, sf81-dev]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0
+          verb: check
+          args: --env ${{ matrix.env }}
+```
+
+When the rows differ in one or two values, read them from the environment instead: `version = "env://PHP_VERSION"`, then `PHP_VERSION=8.5 dagger check`. Without the variable, the default applies.
+
+### Several projects
+
+The module checks one project per install. Install it once per project, under different names:
+
+```shell
+dagger module install github.com/Neirda24/dagger-php-module/php@main --name api
+dagger module settings api path apps/api
+```
+
+In a repository with many components, install it once with `path = "env://COMPONENT"`, then run `COMPONENT=src/Mailer dagger check`.
+
+## Settings
+
+They go in `dagger.toml`, under `[modules.php.settings]`. `dagger workspace doctor` reports a misspelled one, which Dagger otherwise ignores.
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `path` | nearest `composer.json` | Directory of the project, relative to the workspace root |
+| `version` | from `composer.json` and `composer.lock` | PHP minor version, such as `8.4`. By default `config.platform.php`, or the lowest version from 8.1 to 8.6 that `require.php` and the locked packages allow |
+| `base` | `php:<version>-cli` | Container to start from. It brings its own PHP, so it excludes `version`. `dag://#Ci.base` takes the one a module returns |
+| `extensions` | none | PHP extensions, on top of the `ext-*` that `composer.json` and `composer.lock` require |
+| `packages` | none | System packages, on top of `git` and `unzip` |
+| `ini` | none | php.ini directives, as `key=value`, on top of `memory_limit=-1` |
+| `environment` | none | Environment variables, as `KEY=VALUE` |
+| `dependencies` | `LOCKED` | `LOCKED` runs `composer install`, `HIGHEST` `composer update`, `LOWEST` `composer update --prefer-lowest` |
+| `minimumStability` | the one of `composer.json` | `STABLE`, `RC`, `BETA`, `ALPHA` or `DEV`, with `LOWEST` or `HIGHEST` only |
+| `installFlags` | none | Extra flags for `composer install` or `composer update` |
+| `composerAuth` | none | Secret for [private packages](#private-packages) |
+| `globalPackages` | none | Composer packages to install globally before the project, such as `vendor/package:^2.0`. Their plugins apply to the install, and their binaries are in the `PATH`. Dagger keeps the version it installed until the setting changes |
+| `exclude` | none | Paths to leave out, on top of `vendor`, `.dagger`, `.git`, `node_modules` and what `.gitignore` excludes, even when Git tracks it |
+| `setup` | none | Shell commands that [prepare the project](#prepare-the-project) |
+| `services` | none | [Services](#services) the project reaches by their hostname. Written by hand: `dagger module settings` does not show lists of services |
+| `commands` | none | Shell commands of the [`commands` check](#your-own-commands) |
+| `phpunitArgs`, `phpstanArgs`, `phpcsArgs`, `csFixerArgs`, `rectorArgs` | none | [Default arguments](#arguments) of each tool |
+
+## Use it from another module
+
+`dagger module client add github.com/Neirda24/dagger-php-module/php@main`, from the directory of your module, generates a client. It takes the settings as named arguments, and ignores those of `dagger.toml`.
 
 ```php
-<?php
+use Dagger\Clients\Php\Client as Php;
 
-namespace DaggerModule;
+$php = Php::php(ws: $ws, source: $dir, phpstanArgs: ['--level=max', 'src']);
 
-use Dagger\Attribute\DaggerFunction;
-use Dagger\Attribute\DaggerObject;
-use Dagger\Attribute\Doc;
-use Dagger\Attribute\ReturnsListOfType;
-
-#[DaggerObject]
-class Example
-{
-     #[DaggerFunction]
-     #[Doc('The subtype of an array MUST be specified')]
-     public function myInvalidList(): array
-     {
-         // do something...
-     }
-
-     /**
-     * @return int[]
-     */
-     #[DaggerFunction]
-     #[Doc('Annotations are not supported')]
-     public function myStillInvalidList(): array
-     {
-         // do something...
-     }
-
-     #[DaggerFunction]
-     #[Doc(('ReturnsListOfType attribute is supported'))]
-     #[ReturnsListOfType('int')]
-     public function myValidList(): array
-     {
-         // do something...
-     }
-
-     // ...
-}
+$php->container()->withExec(['php', '-v'])->sync();
+$php->phpunit(args: ['--testdox'])->sync();
+$php->phpstan()->pass();                        // bool; error()?->message() says why
+$php->csFixer()->changeset();                   // or stale()->pass()
 ```
 
-#### Directories and Files
+The PHP client cannot send a list of objects yet: `services` takes IDs, `[$database->id()->getValue()]`.
 
-[Directories and Files can also specify additional meta data.](https://docs.dagger.io/manuals/developer/functions/#directories-and-files)
+## Good to know
 
+- **Cache.** A check runs again when a file or a setting of the project changes: `exclude = ["docs", "*.md"]` keeps the documentation from counting. The dependencies install before the sources arrive, so editing a source file does not reinstall them.
+- **New releases.** With `HIGHEST`, `LOWEST`, or no `composer.lock`, the module asks Composer at every run which versions it would install, and installs again when the answer changes.
+- **Cold start.** A CI job on a new engine pulls the images and compiles the extensions, about a minute with `intl` and `zip`. Put several commands in one job, or point `base` at an image that has the extensions.
+- **Generators.** Run them from the root of the project, or above: Dagger applies no change above the current directory, so from elsewhere a generator that has changes to apply fails and says where to go. When two of them change the same file, `dagger generate` refuses to merge: run one at a time.
+- **Git.** `.git` never enters the container, so Composer cannot guess the version of the project. When a requirement needs it, add `COMPOSER_ROOT_VERSION=8.3.x-dev` to `environment`.
+- **Path repositories.** Composer finds the ones inside the project, not those above it.
+- **Images.** The Debian-based `php` images are the default. Alpine works through `base`, but is not tested. Dagger runs Linux containers only.
 
-##### Default Paths
+## Development
 
-Default paths allow your module access files outside the *source directory* specified in your `dagger.json` file.
-Note that default paths are only applicable for paths within your project:
-- If it is a Git Repository, it is restricted to files in the same Git Repository.
-- If it is a non-repository, then it is restricted to files and sub-directories of the directory containing your `dagger.json` file.
+`dagger.toml` installs the module on `tests/fixtures/library`, and the module in `.dagger/modules/tests` calls it against the other fixtures.
 
-Note that you cannot easily instantiate a `Directory` or `File` object from scratch.
-So the standard way to specify defaults in PHP would be hard to apply.
-
-Instead, specify a `DefaultPath` attribute with a `string` path.
-
-If an absolute path is specified:
-- in a Git repository (defined by the presence of a .git sub-directory), the default context is the root of the Git repository.
-- in a non-repository location (defined by the absence of a .git sub-directory), the default context is the directory containing a `dagger.json` file.
-
-If a relative path is specified the default context is always the directory containing a `dagger.json` file.
-
-A default path is specified like so:
-
-```php
-#[DaggerFunction]
-public function myDaggerFunction(
-    #[DefaultPath('.')]
-    Directory $dir,
-): Container {
-    // ...
-}
-```
-A default path of `.` returns the directory containing your `dagger.json` file.
-
-If your `dagger.json` file is located in `~/my-project/src/`:
-
-- `.` resolves to `~/my-project/src/`
-- `..` resolves to `~/my-project/` **if it is a Git Repository** otherwise this is not allowed. 
-- `/`, if `~/my-project/` is a Git repository, resolves to `~/my-project/` because that is the root of your Git repository.
-- `/`, if `~/my-project/` is not a Git repository, resolves to `~/my-project/src/` because that is the directory containing your `dagger.json` file.
-
-- `./README.md` resolves to `~/my-project/src/README.md`
-- `../README.md` resolves to `~/my-project/README.md` **if it is a Git Repository** otherwise this is not allowed.
-- `/README.md`, if `~/my-project/` is a Git repository, resolves to `~/my-project/README.md` because that is the root of your Git repository.
-- `/`, if `~/my-project/` is not a Git repository, resolves to `~/my-project/src/README` because that is the directory containing your `dagger.json` file.
-
-For further detail, refer to [Directories and Files](https://docs.dagger.io/manuals/developer/functions/#directories-and-files).
-
-##### Ignore
-
-For Directories only: an `Ignore` Attribute can specify any number of strings for files|directories to ignore.
-
-The following example would ignore your `vendor/` and `tests/` directories:
-
-```php
-#[DaggerFunction]
-public function myDaggerFunction(
-    #[DefaultPath('.')]
-    #[Ignore('vendor/', 'tests/')]
-    Directory $dir,
-): Container {
-    // ...
-}
+```shell
+dagger check
+dagger generate dagger-php-sdk/generate -y     # after a change to a signature or an attribute
 ```
 
-`Ignore` follows the [`.gitignore` syntax](https://git-scm.com/docs/gitignore/en) and should be referred to for further detail.
+To try your checkout on a real project, run `dagger module install path/to/dagger-php-module/php` there. What the module waits for upstream is in [docs/architecture.md](docs/architecture.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). The code generated in the `sdk` directories is under Apache-2.0, the license of the Dagger SDK.

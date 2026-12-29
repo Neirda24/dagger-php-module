@@ -1,0 +1,23 @@
+{
+  "name": "daggermodule/php",
+  "description": "PHP toolchain for Dagger, configured from composer.json",
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "license": "MIT",
+  "repositories": [
+    {
+      "type": "path",
+      "url": "./sdk"
+    }
+  ],
+  "require": {
+    "php": "^8.2",
+    "composer/semver": "^3.4",
+    "dagger/module-clients": "*@dev"
+  },
+  "autoload": {
+    "psr-4": {
+      "DaggerModule\\": "src/"
+    }
+  }
+}
