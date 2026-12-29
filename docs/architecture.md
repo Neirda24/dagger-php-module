@@ -34,12 +34,6 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 - Today: Composer (`composer:2`) and the extension installer (`mlocati/php-extension-installer:2`) are fixed in the code. `base` is an optional container setting.
 - Once upstream: two container settings, `composer` and `extensionInstaller`, default to those addresses, so a project can pin them or pull them from a mirror. `base` keeps no default address, since its default depends on `version`.
 
-### Deprecation: `#[Deprecated]`
-
-- Where: [dagger/php-sdk#65](https://github.com/dagger/php-sdk/pull/65), open.
-- Today: a renamed or removed setting or function changes in a major release, announced in the changelog.
-- Once upstream: a rename or a removal first ships with `#[Deprecated('Use …')]` on the old name, which `dagger functions` and `dagger module settings` show, then goes in the next major release.
-
 ### Lists of objects
 
 - Where: [dagger/php-sdk#71](https://github.com/dagger/php-sdk/pull/71) for the client, [dagger/dagger#14324](https://github.com/dagger/dagger/pull/14324) for the settings, both open.
@@ -54,8 +48,4 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
   - `versions`: a collection keyed by a new `versions` setting, empty by default so that `dagger check` keeps its cost. Its item, `Version`, carries the same checks as `Php`, plus `phpunit` and `container`. `dagger check --php-version=8.4` runs one version, `dagger call --php-version=8.4 phpunit` tests on it, and a CI matrix gets one job per key. It replaces the install-per-version recipe.
   - `projects`: a collection of the directories that hold a `composer.json`, or of a setting, for a monorepo. It replaces the install-per-project recipe.
   - Not collections: dependency sets stay environments, since their rows differ in several settings. Tools stay flat checks, since a tool dimension moves `php/phpstan` to another path and breaks `check.skip`. PHPUnit suites stay `phpunit --args=--testsuite,<name>`.
-- Until then:
-  - The flat checks keep their paths: collections add paths and remove none.
-  - The names `versions`, `projects` and `version`, and the classes `Version` and `Project`, stay free.
-  - New settings are additive, with empty defaults.
 - Upstream risks: dagger/dagger#15044, where a filtered selection under a function that takes a `Workspace`, as `Php` does, never hits the cache across sessions; and dagger/dagger#15269, which may remove custom functions from collections, so the logic stays on the items.

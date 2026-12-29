@@ -40,6 +40,7 @@ A setting with a closed list of values is an enum (`#[DaggerObject]`): Dagger re
 
 ## Design rules
 
+- Work in progress: no version is tagged and nobody uses the module. Rename or remove a setting or a function outright, without a deprecation or an upgrade note. This rule goes with the first tag.
 - Settings are constructor arguments of `Php`; one that a function needs later is promoted, without `readonly`, which the SDK cannot restore. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
 - The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container: nothing executes until a check or function asks for a result. The one exception is `ProjectContainer::resolve()`, which asks Composer for the versions to install when `composer.lock` does not decide them.
 - One rule for every tool. It runs when its configuration file is at the project root or its `<tool>Args` setting is set, else its check passes and its generator changes nothing (Dagger has no "skipped" status). Its function takes an optional `args`, which replaces the setting. No other setting per tool: a configuration file elsewhere is an argument, and leaving a check out is `check.skip`. Mago has no `Args` setting: its three commands take different options, which `mago.toml` holds.

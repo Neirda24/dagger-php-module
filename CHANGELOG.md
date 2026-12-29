@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- A single `php` module for Dagger 1.0 that reads `composer.json` and `composer.lock` and needs no code to configure.
+- A `php` module for Dagger 1.0 that reads `composer.json` and `composer.lock`, and takes its settings from `dagger.toml`. It is tested with the CLI v1.0.0 and `github.com/dagger/php-sdk` v1.9.0.
 - Checks: `php/composer-validate`, `php/composer-audit`, `php/test`, `php/phpstan`, `php/phpcs`, `php/mago-lint`, `php/mago-analyze` and `php/commands`. `composer-audit` runs again at every `dagger check`, as a new advisory is not a change of the project.
 - Generators: `php/cs-fixer`, `php/rector` and `php/mago-format`. `dagger generate` applies their fixes, and `dagger check` runs each as `php/<generator>/stale`, which fails with the patch while fixes remain. From a directory that is neither the project nor above it, one that has fixes to apply fails and says where to run it.
 - A tool runs when its configuration file is at the root of the project, or when its default arguments are set. Its binary comes from the project's `vendor/bin`, then from `globalPackages`, then from the image.
@@ -22,15 +22,3 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Settings of the environment: `path`, `version`, `base`, `extensions`, `packages`, `ini`, `environment`, `dependencies` (`LOCKED`, `LOWEST` or `HIGHEST`), `minimumStability`, `installFlags`, `globalPackages`, `composerAuth` and `exclude`. One that would have no effect fails instead: `version` with `base`, `minimumStability` with `LOCKED`, and an `environment` entry without `=`.
 - When `composer.lock` does not decide the versions, the module asks Composer at every run which ones it would install, so a release published since the last run reaches the checks. The same answer keeps the install and the checks cached.
 - A `tests` module and fixtures in `tests/fixtures`, run with `dagger check`.
-
-### Changed
-
-- The module targets Dagger 1.0, tested with the CLI v1.0.0, and `github.com/dagger/php-sdk` v1.9.0.
-- Settings go in `dagger.toml` and are the arguments of the module constructor.
-- The license is MIT. The code generated in the `sdk` directories stays under Apache-2.0, the license of the Dagger SDK.
-
-### Removed
-
-- The fluent builder: `withComposer()`, `withPie()`, `withPecl()`, `withSymfony()` and their `endXxx()` methods.
-- The `phpstan` module. PHPStan runs from the project's own `vendor/bin/phpstan`.
-- The `app` demo module.
