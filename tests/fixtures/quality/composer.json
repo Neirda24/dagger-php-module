@@ -1,0 +1,19 @@
+{
+    "name": "fixture/quality",
+    "description": "Clean code checked by Rector, PHP_CodeSniffer and Mago.",
+    "license": "MIT",
+    "type": "project",
+    "require": {
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "rector/rector": "^2.0",
+        "squizlabs/php_codesniffer": "^4.0",
+        "carthage-software/mago": "^1.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Fixture\\Quality\\": "src/"
+        }
+    }
+}
