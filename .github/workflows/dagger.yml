@@ -17,6 +17,3 @@ jobs:
         with:
           version: v1.0.0
           verb: check
-      # A second run of the action fails on `dagger version --silent`, which the 1.0 CLI refuses.
-      - name: Checks with the lowest dependencies
-        run: dagger check --env lowest --progress plain

@@ -66,7 +66,7 @@ final class Tests
         }
 
         $unsupported = PhpModule::php(ws: $this->ws, source: self::project(['require' => ['php' => '^7.4']]));
-        self::assertFails($unsupported->composerValidate(), 'No PHP version from 8.1 to 8.6 satisfies', 'require.php ^7.4');
+        self::assertFails($unsupported->composerValidate(), 'No PHP version from 8.1 to 8.6 fits composer.json, which requires ^7.4', 'require.php ^7.4');
     }
 
     #[DaggerFunction, Check]
@@ -80,7 +80,7 @@ final class Tests
         ];
         $php = PhpModule::php(ws: $this->ws, source: self::project(['name' => 'acme/app'], $lock));
 
-        if (false === str_contains($php->info(), 'gd (composer.json or composer.lock)')) {
+        if (false === str_contains($php->info(), 'extensions         gd')) {
             throw new RuntimeException("info should list gd, it says:\n{$php->info()}");
         }
 
@@ -113,7 +113,7 @@ final class Tests
     #[Doc('On a library called from another module, composer-validate, test and phpstan pass and cs-fixer changes nothing')]
     public function libraryPasses(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['composer-validate', 'test', 'phpstan', 'cs-fixer']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('library'));
 
         self::assertPasses($php->composerValidate(), 'composer-validate');
         self::assertPasses($php->phpstan(), 'phpstan');
@@ -150,10 +150,10 @@ final class Tests
         $failing = $this->fixture('failing');
         $source = $failing->withoutFile('phpunit.xml.dist')->withFile('ci.xml', $failing->file('phpunit.xml.dist'));
 
-        $php = PhpModule::php(ws: $this->ws, source: $source, tools: ['test'], phpunitArgs: ['--configuration', 'ci.xml']);
+        $php = PhpModule::php(ws: $this->ws, source: $source, phpunitArgs: ['--configuration', 'ci.xml']);
         self::assertFails($php->test(), 'FAILURES!', 'test with --configuration ci.xml');
 
-        if (false === str_contains($php->info(), 'test               phpunit --configuration ci.xml')) {
+        if (false === str_contains($php->info(), 'test               phpunitArgs: --configuration ci.xml')) {
             throw new RuntimeException("info should give the arguments of the test check, it says:\n{$php->info()}");
         }
     }
@@ -244,98 +244,90 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('info names a tool that composer.json requires and no configuration file enables, and so does a tools setting that lists it')]
-    public function hintsAtUnconfiguredTools(): void
+    #[Doc('composer-audit fails on a locked version with a security advisory, and passes on a project without dependencies')]
+    public function auditsLockedVersions(): void
     {
-        $source = self::project(['name' => 'acme/app', 'require-dev' => ['phpstan/phpstan' => '^2.1', 'carthage-software/mago' => '^1.0']]);
+        // A metapackage installs nothing, and Composer looks for its advisories by name and version.
+        $lock = [
+            'content-hash' => '',
+            'packages' => [['name' => 'twig/twig', 'version' => '1.0.0', 'type' => 'metapackage']],
+            'packages-dev' => [],
+        ];
+        $vulnerable = PhpModule::php(ws: $this->ws, source: self::project(['name' => 'acme/app', 'require' => ['twig/twig' => '1.0.0']], $lock));
+        self::assertFails($vulnerable->composerAudit(ws: $this->ws), 'security vulnerability advisor', 'composer-audit');
 
-        $info = PhpModule::php(ws: $this->ws, source: $source)->info();
-        foreach (
-            [
-                'not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it',
-                'carthage-software/mago is required, add a configuration file to run it',
-            ] as $hint
-        ) {
-            if (false === str_contains($info, $hint)) {
-                throw new RuntimeException("info should say \"{$hint}\", it says:\n{$info}");
-            }
-        }
-
-        $strict = PhpModule::php(ws: $this->ws, source: $source, tools: ['phpstan']);
-        self::assertFails($strict->phpstan(), 'none was found. phpstan/phpstan is required, add a configuration file to run it.', 'phpstan listed in tools');
-
-        $minimal = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'))->info();
-        if (true === str_contains($minimal, 'is required')) {
-            throw new RuntimeException("info of minimal should hint at no tool, it says:\n{$minimal}");
-        }
+        $minimal = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'));
+        self::assertPasses($minimal->composerAudit(ws: $this->ws), 'composer-audit without dependencies');
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A check or generator listed in the tools setting fails when its configuration file is missing, one left out does nothing, an unknown name fails')]
-    public function toolsSettingIsStrict(): void
+    #[Doc('A generator run from above the project returns paths from there, and leaves alone the files that .gitignore excludes')]
+    public function generatorsReturnPathsOfTheWorkspace(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['phpstan', 'test', 'commands']);
-        self::assertFails($php->phpstan(), 'phpstan needs', 'phpstan');
-        self::assertFails($php->test(), 'test needs phpunit.xml', 'test');
-        self::assertFails($php->commands(), 'commands needs a commands setting', 'commands');
-
-        $phpcs = PhpModule::php(ws: $this->ws, source: $this->fixture('failing'), tools: ['phpcs'], commands: ['false']);
-        self::assertPasses($phpcs->test(), 'test left out of tools');
-        self::assertPasses($phpcs->commands(), 'commands left out of tools');
-        self::assertPasses($phpcs->csFixer()->stale(), 'cs-fixer left out of tools');
-        self::assertPasses($phpcs->rector()->stale(), 'rector left out of tools');
-        self::assertPasses($phpcs->magoFormat()->stale(), 'mago-format left out of tools');
-
-        $rector = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['rector', 'mago-format']);
-        self::assertFails($rector->rector()->stale(), 'rector needs rector.php', 'rector');
-        self::assertFails($rector->magoFormat()->stale(), 'mago-format needs mago.toml', 'mago-format');
-        self::assertPasses($rector->magoLint(), 'mago-lint');
-
-        $typo = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), tools: ['php-stan']);
-        self::assertFails($typo->composerValidate(), 'Unknown tools setting: php-stan', 'composer-validate with a typo in tools');
-    }
-
-    #[DaggerFunction, Check]
-    #[Doc('The phpstanConfig setting picks the configuration file, even when no default one exists')]
-    public function configSettingPicksTheFile(): void
-    {
-        $alt = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), tools: ['phpstan'], phpstanConfig: 'phpstan-alt.dist.neon');
-        self::assertPasses($alt->phpstan(), 'phpstan with phpstan-alt.dist.neon');
-        if (false === str_contains($alt->info(), 'phpstan            phpstan-alt.dist.neon (phpstanConfig setting)')) {
-            throw new RuntimeException("info should name phpstan-alt.dist.neon, it says:\n{$alt->info()}");
+        $workspace = PhpModule::php(ws: $this->ws, path: './tests/fixtures/failing');
+        $modified = $workspace->rector()->changeset()->modifiedPaths();
+        if (['tests/fixtures/failing/src/DeadCode.php'] !== $modified) {
+            throw new RuntimeException('rector should modify tests/fixtures/failing/src/DeadCode.php, it modified: ' . implode(', ', $modified));
         }
 
-        $missing = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), phpstanConfig: 'missing.neon');
-        self::assertFails($missing->phpstan(), 'missing.neon', 'phpstan with a missing configuration file');
-
-        $source = $this->fixture('library')
-            ->withoutFile('phpstan.dist.neon')
-            ->withNewFile('ci.neon', "parameters:\n    level: 0\n    paths:\n        - broken.php\n")
-            ->withNewFile('broken.php', "<?php\n\nundefined_function();\n");
-        $ci = PhpModule::php(ws: $this->ws, source: $source, tools: ['phpstan'], phpstanConfig: 'ci.neon');
-        self::assertFails($ci->phpstan(), 'undefined_function', 'phpstan with ci.neon and no default configuration');
+        $quality = $this->fixture('quality')->withNewFile('.gitignore', "/vendor/\n/src/Built.php\n");
+        $built = PhpModule::php(ws: $this->ws, source: $quality, setup: ['printf "<?php\necho  1 ;" > src/Built.php']);
+        self::assertPasses($built->magoFormat()->stale(), 'mago-format with a badly formatted file that .gitignore excludes');
     }
 
     #[DaggerFunction, Check]
-    #[Doc('The csFixerConfig, rectorConfig, phpcsConfig and magoConfig settings reach their tools')]
-    public function configSettingsReachEveryTool(): void
+    #[Doc('The args of a check or generator replace those of its setting')]
+    public function callerArgsReplaceTheSetting(): void
+    {
+        $php = PhpModule::php(
+            ws: $this->ws,
+            source: $this->fixture('failing'),
+            phpcsArgs: ['src/WrongType.php'],
+            rectorArgs: ['src/WrongType.php'],
+            csFixerArgs: ['--config=missing.php'],
+        );
+
+        self::assertPasses($php->phpcs(), 'phpcs on a clean file');
+        self::assertFails($php->phpcs(args: ['src/BadStyle.php']), 'src/BadStyle.php', 'phpcs on a file with a violation');
+        self::assertPasses($php->rector()->stale(), 'rector on a clean file');
+        self::assertFails($php->rector(args: ['src/DeadCode.php'])->stale(), self::STALE, 'rector on a file with dead code');
+        self::assertFails($php->csFixer()->stale(), 'missing.php', 'cs-fixer with a missing configuration file');
+        self::assertFails($php->csFixer(args: ['src/BadStyle.php'])->stale(), self::STALE, 'cs-fixer on a file with a violation');
+        self::assertPasses($php->magoAnalyze(args: ['src/BadStyle.php']), 'mago-analyze on a clean file');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The args setting of a tool runs it when no default configuration file exists')]
+    public function argsEnableEveryTool(): void
     {
         $failing = $this->fixture('failing');
         $source = $failing
             ->withoutFile('rector.php')
             ->withoutFile('phpcs.xml.dist')
-            ->withoutFile('mago.toml')
+            ->withoutFile('.php-cs-fixer.dist.php')
             ->withFile('rector-ci.php', $failing->file('rector.php'))
             ->withFile('phpcs-ci.xml', $failing->file('phpcs.xml.dist'))
-            ->withFile('mago-ci.toml', $failing->file('mago.toml'));
-        $php = PhpModule::php(ws: $this->ws, source: $source, rectorConfig: 'rector-ci.php', phpcsConfig: 'phpcs-ci.xml', magoConfig: 'mago-ci.toml');
+            ->withFile('cs-fixer-ci.php', $failing->file('.php-cs-fixer.dist.php'));
+        $php = PhpModule::php(
+            ws: $this->ws,
+            source: $source,
+            phpcsArgs: ['--standard=phpcs-ci.xml'],
+            csFixerArgs: ['--config=cs-fixer-ci.php'],
+            rectorArgs: ['--config=rector-ci.php'],
+        );
 
-        self::assertFails($php->rector()->stale(), self::STALE, 'rector with rectorConfig');
-        self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs with phpcsConfig');
-        self::assertFails($php->magoAnalyze(), 'invalid-return-statement', 'mago-analyze with magoConfig');
+        self::assertFails($php->phpcs(), 'src/BadStyle.php', 'phpcs with phpcsArgs');
+        self::assertFails($php->csFixer()->stale(), self::STALE, 'cs-fixer with csFixerArgs');
+        self::assertFails($php->rector()->stale(), self::STALE, 'rector with rectorArgs');
 
-        $csFixer = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), csFixerConfig: 'missing-cs.php');
-        self::assertFails($csFixer->csFixer()->stale(), 'missing-cs.php', 'cs-fixer with a missing csFixerConfig');
+        $library = $this->fixture('library')->withoutFile('phpstan.dist.neon')->withNewFile('broken.php', "<?php\n\nundefined_function();\n");
+        $phpstan = PhpModule::php(ws: $this->ws, source: $library, phpstanArgs: ['--level=0', 'broken.php']);
+        self::assertFails($phpstan->phpstan(), 'undefined_function', 'phpstan with phpstanArgs');
+
+        $baseline = $phpstan->phpstanBaseline()->contents();
+        if (false === str_contains($baseline, 'path: broken.php')) {
+            throw new RuntimeException("The baseline should hold the error of broken.php, it holds:\n{$baseline}");
+        }
     }
 
     #[DaggerFunction, Check]
@@ -376,7 +368,7 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A tool that the project does not require runs from globalPackages, and fails with the package to add when it is nowhere')]
+    #[Doc('A tool that the project does not require runs from globalPackages, and fails when it is nowhere')]
     public function runsGlobalTools(): void
     {
         $source = self::project(['name' => 'acme/app'])
@@ -387,7 +379,7 @@ final class Tests
         self::assertFails($global->csFixer()->stale(), self::STALE, 'cs-fixer from globalPackages');
 
         $missing = PhpModule::php(ws: $this->ws, source: $source);
-        self::assertFails($missing->csFixer()->stale(), 'require friendsofphp/php-cs-fixer in require-dev or in the globalPackages setting', 'cs-fixer installed nowhere');
+        self::assertFails($missing->csFixer()->stale(), '"php-cs-fixer": executable file not found', 'cs-fixer installed nowhere');
     }
 
     #[DaggerFunction, Check]
@@ -448,7 +440,9 @@ final class Tests
             throw new RuntimeException("LOWEST should install a phpunit/phpunit older than the locked 11.5.58, it installed {$installed}");
         }
 
-        $php->phpunit()->sync();
+        self::assertPasses($php->composerValidate(), 'composer-validate with LOWEST');
+        self::assertPasses($php->phpstan(), 'phpstan with LOWEST');
+        self::assertPasses($php->test(), 'test with LOWEST');
     }
 
     #[DaggerFunction, Check]
@@ -485,7 +479,7 @@ final class Tests
         $source = self::project(['name' => 'acme/app', 'require' => ['php' => '>=8.7']]);
 
         $info = PhpModule::php(ws: $this->ws, source: $source, base: $base)->info();
-        if (false === str_contains($info, 'php           the one of the base setting')) {
+        if (false === str_contains($info, 'php                the one of the base setting')) {
             throw new RuntimeException("info should leave the PHP version to the base setting, it says: {$info}");
         }
 
@@ -554,7 +548,7 @@ final class Tests
             throw new RuntimeException("The container should read \"from the service\" on http://web:8000/, it read \"{$page}\"");
         }
 
-        if (false === str_contains($php->info(), 'services      web')) {
+        if (false === str_contains($php->info(), 'services           web')) {
             throw new RuntimeException("info should name the web service, it says:\n{$php->info()}");
         }
     }
@@ -564,7 +558,7 @@ final class Tests
     public function hintsAtSkippedScripts(): void
     {
         $source = self::project(['name' => 'acme/app', 'scripts' => ['post-install-cmd' => 'touch built.txt', 'cs' => 'php-cs-fixer fix']]);
-        $hint = 'none (the install skips post-install-cmd: put the commands your checks need in the setup setting)';
+        $hint = 'none, and the install skips post-install-cmd: put the commands your checks need in the setup setting';
 
         $info = PhpModule::php(ws: $this->ws, source: $source)->info();
         if (false === str_contains($info, $hint)) {
@@ -572,7 +566,7 @@ final class Tests
         }
 
         $set = PhpModule::php(ws: $this->ws, source: $source, setup: ['touch built.txt'])->info();
-        if (false === str_contains($set, 'setup         touch built.txt') || true === str_contains($set, 'skips')) {
+        if (false === str_contains($set, 'setup              touch built.txt') || true === str_contains($set, 'skips')) {
             throw new RuntimeException("info should list the setup command and no hint, it says:\n{$set}");
         }
     }

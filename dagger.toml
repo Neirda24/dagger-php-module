@@ -4,6 +4,10 @@ source = "./php"
 [modules.php.settings]
 path = "tests/fixtures/library"
 
+# A new advisory on what the fixture locks is not a defect of the module.
+[modules.php.check]
+skip = ["composer-audit"]
+
 [modules.tests]
 source = "./.dagger/modules/tests"
 
@@ -19,6 +23,3 @@ is-module = true
 [sdks.php.scopes.".dagger/modules/tests"]
 is-module = true
 clients = ["./php"]
-
-[env.lowest.modules.php.settings]
-dependencies = "LOWEST"

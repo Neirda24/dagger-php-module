@@ -70,23 +70,23 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
-          function("hintsAtUnconfiguredTools", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("info names a tool that composer.json requires and no configuration file enables, and so does a tools setting that lists it")
+          function("auditsLockedVersions", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("composer-audit fails on a locked version with a security advisory, and passes on a project without dependencies")
             .withCheck
         )
         .withFunction(
-          function("toolsSettingIsStrict", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A check or generator listed in the tools setting fails when its configuration file is missing, one left out does nothing, an unknown name fails")
+          function("generatorsReturnPathsOfTheWorkspace", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("A generator run from above the project returns paths from there, and leaves alone the files that .gitignore excludes")
             .withCheck
         )
         .withFunction(
-          function("configSettingPicksTheFile", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("The phpstanConfig setting picks the configuration file, even when no default one exists")
+          function("callerArgsReplaceTheSetting", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The args of a check or generator replace those of its setting")
             .withCheck
         )
         .withFunction(
-          function("configSettingsReachEveryTool", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("The csFixerConfig, rectorConfig, phpcsConfig and magoConfig settings reach their tools")
+          function("argsEnableEveryTool", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The args setting of a tool runs it when no default configuration file exists")
             .withCheck
         )
         .withFunction(
@@ -101,7 +101,7 @@ type ModuleTypes {
         )
         .withFunction(
           function("runsGlobalTools", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A tool that the project does not require runs from globalPackages, and fails with the package to add when it is nowhere")
+            .withDescription("A tool that the project does not require runs from globalPackages, and fails when it is nowhere")
             .withCheck
         )
         .withFunction(

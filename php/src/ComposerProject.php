@@ -11,28 +11,33 @@ use Throwable;
 
 use function array_filter;
 use function array_intersect;
+use function array_key_last;
 use function array_keys;
 use function array_map;
 use function array_merge;
+use function array_slice;
 use function array_unique;
 use function array_values;
-use function count;
 use function explode;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
+use function json_decode;
+use function preg_replace;
 use function rtrim;
 use function sort;
+use function str_contains;
 use function str_starts_with;
 use function strtolower;
 use function substr;
 use function trim;
 
-/** PHP version, extensions and tools of a project, read from its composer.json and composer.lock. */
+/** What composer.json and composer.lock say about a project: PHP version, extensions, tools and directories. */
 final class ComposerProject
 {
-    public const KNOWN_VERSIONS = ['8.1', '8.2', '8.3', '8.4', '8.5', '8.6'];
-    public const DEFAULT_VERSION = '8.5';
+    private const VERSIONS = ['8.1', '8.2', '8.3', '8.4', '8.5', '8.6'];
+    private const DEFAULT_VERSION = '8.5';
 
     // Compiled into every official php image from 8.1 to 8.6.
     private const BUILTIN_EXTENSIONS = [
@@ -42,218 +47,167 @@ final class ComposerProject
         'xmlreader', 'xmlwriter', 'zlib',
     ];
 
-    /**
-     * @param array<mixed>      $composer
-     * @param array<mixed>|null $lock
-     * @param bool              $lockSetsVersion whether the PHP requirements of the locked packages count
-     */
-    public function __construct(
-        private readonly array $composer,
-        private readonly ?array $lock,
-        private readonly bool $lockSetsVersion = true,
-    ) {
+    /** @var array<mixed> */
+    private readonly array $composer;
+
+    /** @var list<array<mixed>> the packages of composer.lock, those of require-dev included */
+    private readonly array $locked;
+
+    public function __construct(string $composerJson, string $composerLock)
+    {
+        $this->composer = self::decode($composerJson);
+        $lock = self::decode($composerLock);
+        $this->locked = array_values(array_filter(array_merge(self::map($lock, 'packages'), self::map($lock, 'packages-dev')), is_array(...)));
     }
 
     /**
      * @return array{string, string} the minor version, and why it was chosen
      */
-    public function phpVersion(): array
+    public function phpVersion(bool $withLock): array
     {
-        $platform = $this->composer['config']['platform']['php'] ?? null;
+        $platform = self::map($this->composer, 'config')['platform']['php'] ?? null;
         if (true === is_string($platform)) {
-            return [self::minor($platform), "config.platform.php is \"{$platform}\""];
+            return [implode('.', array_slice(explode('.', "{$platform}.0"), 0, 2)), "config.platform.php is \"{$platform}\""];
         }
 
-        $require = $this->composer['require']['php'] ?? null;
-        $own = true === is_string($require) ? ['composer.json' => $require] : [];
-        $locked = true === $this->lockSetsVersion ? $this->lockedConstraints() : [];
-        if ([] === $own && [] === $locked) {
-            return [self::DEFAULT_VERSION, 'no PHP requirement in composer.json or composer.lock'];
+        $constraints = ['composer.json' => self::map($this->composer, 'require')['php'] ?? null];
+        foreach (true === $withLock ? $this->locked : [] as $package) {
+            $constraints[(string) ($package['name'] ?? '')] = self::map($package, 'require')['php'] ?? null;
         }
 
-        $version = self::lowest(array_merge($own, $locked));
-        if (null === $version) {
-            $known = self::KNOWN_VERSIONS[0] . ' to ' . self::KNOWN_VERSIONS[count(self::KNOWN_VERSIONS) - 1];
-            $by = [] === $own ? 'the packages of composer.lock' : "require.php \"{$require}\"" . ([] === $locked ? '' : ' and the packages of composer.lock');
-
-            throw new RuntimeException("No PHP version from {$known} satisfies {$by}. Set the version setting.");
+        $constraints = array_filter($constraints, is_string(...));
+        if ([] === $constraints) {
+            return [self::DEFAULT_VERSION, 'nothing requires a PHP version'];
         }
 
-        if ([] === $own) {
-            return [$version, 'lowest version the packages of composer.lock allow'];
-        }
-
-        $reason = "lowest version allowed by require.php \"{$require}\"";
-        $byRequire = self::lowest($own);
-        if (null === $byRequire || $byRequire === $version) {
-            return [$version, $reason];
-        }
-
-        foreach ($locked as $package => $constraint) {
-            if (false === self::satisfies($byRequire, $constraint)) {
-                return [$version, "{$reason} and by {$package} (\"{$constraint}\") in composer.lock"];
+        $reason = 'the lowest version the module knows';
+        $refusal = '';
+        foreach (self::VERSIONS as $version) {
+            $package = self::refusing($constraints, $version);
+            if (null === $package) {
+                return [$version, $reason];
             }
+
+            $refusal = "{$package}, which requires {$constraints[$package]}";
+            $reason = "the lowest that fits {$refusal}";
         }
 
-        return [$version, $reason];
+        throw new RuntimeException('No PHP version from ' . self::VERSIONS[0] . ' to ' . self::VERSIONS[array_key_last(self::VERSIONS)] . " fits {$refusal}. Set the version setting.");
     }
 
     /**
-     * @return list<string> the extensions that composer.json and the locked packages require and the php image lacks
+     * @param list<string> $more
+     *
+     * @return list<string> the extensions to install: those that composer.json and composer.lock require, and more
      */
-    public function extensions(): array
+    public function extensions(array $more): array
     {
-        $requires = [$this->composer['require'] ?? [], $this->composer['require-dev'] ?? []];
-        foreach (['packages', 'packages-dev'] as $section) {
-            $packages = $this->lock[$section] ?? [];
-            foreach (true === is_array($packages) ? $packages : [] as $package) {
-                $requires[] = true === is_array($package) ? $package['require'] ?? [] : [];
-            }
-        }
-
-        $names = [];
-        foreach ($requires as $require) {
-            foreach (array_keys(true === is_array($require) ? $require : []) as $package) {
-                if (true === str_starts_with((string) $package, 'ext-')) {
-                    $names[] = substr((string) $package, 4);
+        $names = $more;
+        foreach ([$this->composer, ['require' => self::map($this->composer, 'require-dev')], ...$this->locked] as $package) {
+            foreach (array_keys(self::map($package, 'require')) as $requirement) {
+                if (true === str_starts_with((string) $requirement, 'ext-')) {
+                    $names[] = substr((string) $requirement, 4);
                 }
             }
         }
 
-        return self::installable($names);
-    }
-
-    public function hasPathRepositories(): bool
-    {
-        $repositories = $this->composer['repositories'] ?? [];
-        foreach (true === is_array($repositories) ? $repositories : [] as $repository) {
-            if (true === is_array($repository) && 'path' === ($repository['type'] ?? null)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @param list<string> $packages
-     *
-     * @return list<string> those of the packages that require or require-dev of composer.json lists
-     */
-    public function required(array $packages): array
-    {
-        $required = [];
-        foreach (['require', 'require-dev'] as $section) {
-            $require = $this->composer[$section] ?? [];
-            foreach (array_keys(true === is_array($require) ? $require : []) as $package) {
-                $required[] = strtolower((string) $package);
-            }
-        }
-
-        return array_values(array_intersect($packages, $required));
-    }
-
-    public function binDir(): string
-    {
-        $binDir = $this->composer['config']['bin-dir'] ?? null;
-
-        return true === is_string($binDir) ? rtrim($binDir, '/') : $this->vendorDir() . '/bin';
-    }
-
-    public function vendorDir(): string
-    {
-        $vendorDir = $this->composer['config']['vendor-dir'] ?? null;
-
-        return true === is_string($vendorDir) ? rtrim($vendorDir, '/') : 'vendor';
-    }
-
-    /**
-     * @param list<string> $names
-     *
-     * @return list<string> lowercase, deduplicated, sorted, without the extensions every php image has
-     */
-    public static function installable(array $names): array
-    {
-        $names = array_map(static fn (string $name): string => self::extensionName(strtolower(trim($name))), $names);
-        $names = array_filter(
-            $names,
-            static fn (string $name): bool => '' !== $name && false === in_array($name, self::BUILTIN_EXTENSIONS, true),
-        );
-        $names = array_values(array_unique($names));
+        $names = array_map(static fn (string $name): string => strtolower(trim($name)), $names);
+        $names = array_map(static fn (string $name): string => 'zend-opcache' === $name ? 'opcache' : $name, $names);
+        $names = array_values(array_unique(array_filter($names, static fn (string $name): bool => '' !== $name && false === in_array($name, self::BUILTIN_EXTENSIONS, true))));
         sort($names);
 
         return $names;
     }
 
-    /**
-     * @return array<string, string> the PHP constraint of each locked package, by package name
-     */
-    private function lockedConstraints(): array
+    public function requiresPackages(): bool
     {
-        if (null === $this->lock) {
-            return [];
+        $names = array_keys([...self::map($this->composer, 'require'), ...self::map($this->composer, 'require-dev')]);
+
+        return [] !== array_filter($names, static fn (int|string $name): bool => true === str_contains((string) $name, '/'));
+    }
+
+    /**
+     * @return list<string> the scripts that composer install runs without --no-scripts
+     */
+    public function installScripts(): array
+    {
+        return array_values(array_intersect(['post-install-cmd', 'post-update-cmd'], array_keys(self::map($this->composer, 'scripts'))));
+    }
+
+    /**
+     * @return list<string> the paths of the repositories that are directories of the project
+     */
+    public function pathRepositories(): array
+    {
+        $paths = [];
+        foreach (self::map($this->composer, 'repositories') as $repository) {
+            if (true === is_array($repository) && 'path' === ($repository['type'] ?? null)) {
+                $paths[] = preg_replace('{^\./}', '', (string) ($repository['url'] ?? ''));
+            }
         }
 
-        $constraints = [];
-        foreach (['packages', 'packages-dev'] as $section) {
-            $packages = $this->lock[$section] ?? [];
-            if (false === is_array($packages)) {
-                continue;
-            }
+        return $paths;
+    }
 
-            foreach ($packages as $package) {
-                $name = $package['name'] ?? null;
-                $php = $package['require']['php'] ?? null;
-                if (false === is_string($name) || false === is_string($php)) {
-                    continue;
-                }
+    public function name(): string
+    {
+        $name = $this->composer['name'] ?? '';
 
-                $constraints[$name] = $php;
-            }
-        }
+        return true === is_string($name) ? $name : '';
+    }
 
-        return $constraints;
+    public function vendorDir(): string
+    {
+        return rtrim(self::map($this->composer, 'config')['vendor-dir'] ?? 'vendor', '/');
+    }
+
+    public function binDir(): string
+    {
+        return rtrim(self::map($this->composer, 'config')['bin-dir'] ?? "{$this->vendorDir()}/bin", '/');
     }
 
     /**
      * @param array<string, string> $constraints
+     *
+     * @return string|null the first package that no patch release of this minor version satisfies
      */
-    private static function lowest(array $constraints): ?string
+    private static function refusing(array $constraints, string $version): ?string
     {
-        foreach (self::KNOWN_VERSIONS as $minor) {
-            foreach ($constraints as $constraint) {
-                if (false === self::satisfies($minor, $constraint)) {
-                    continue 2;
-                }
+        $parser = new VersionParser();
+        foreach ($constraints as $package => $constraint) {
+            try {
+                $fits = Intervals::haveIntersections($parser->parseConstraints($constraint), $parser->parseConstraints("~{$version}.0"));
+            } catch (Throwable) {
+                $fits = true;
             }
 
-            return $minor;
+            if (false === $fits) {
+                return $package;
+            }
         }
 
         return null;
     }
 
-    // A minor version satisfies a constraint when one of its patch releases does.
-    private static function satisfies(string $minor, string $constraint): bool
+    /**
+     * @param array<mixed> $data
+     *
+     * @return array<mixed>
+     */
+    private static function map(array $data, string $key): array
     {
-        $parser = new VersionParser();
+        $value = $data[$key] ?? [];
 
-        try {
-            return Intervals::haveIntersections($parser->parseConstraints($constraint), $parser->parseConstraints("~{$minor}.0"));
-        } catch (Throwable) {
-            return true;
-        }
+        return true === is_array($value) ? $value : [];
     }
 
-    private static function extensionName(string $name): string
+    /**
+     * @return array<mixed>
+     */
+    private static function decode(string $json): array
     {
-        return 'zend-opcache' === $name ? 'opcache' : $name;
-    }
+        $data = json_decode($json, true);
 
-    private static function minor(string $version): string
-    {
-        $parts = explode('.', $version);
-
-        return "{$parts[0]}." . ($parts[1] ?? '0');
+        return true === is_array($data) ? $data : [];
     }
 }

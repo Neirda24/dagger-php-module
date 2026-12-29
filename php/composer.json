@@ -1,6 +1,6 @@
 {
   "name": "daggermodule/php",
-  "description": "PHP toolchain for Dagger: Composer, PHPUnit, PHPStan and PHP-CS-Fixer checks configured from composer.json",
+  "description": "PHP toolchain for Dagger, configured from composer.json",
   "minimum-stability": "dev",
   "prefer-stable": true,
   "license": "Apache-2.0",

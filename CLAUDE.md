@@ -8,12 +8,13 @@ A Dagger module that runs a PHP project's toolchain (Composer, PHPUnit, PHPStan,
 
 ```
 dagger-php-module/
-├── dagger.toml                  # workspace: installs php (on tests/fixtures/library), tests, the PHP SDK; env lowest
+├── dagger.toml                  # workspace: installs php (on tests/fixtures/library), tests, the PHP SDK
 ├── dagger.lock                  # pinned image digests (dagger lock update)
 ├── php/                         # the module
-│   ├── src/Php.php              # constructor (settings), checks, generators, functions
-│   ├── src/ComposerProject.php  # PHP version, extensions and tool packages from composer.json / composer.lock
-│   ├── src/Dependencies.php     # enum of the dependencies setting: LOCKED / LOWEST / HIGHEST
+│   ├── src/Php.php              # settings, checks, generators, functions
+│   ├── src/ProjectContainer.php # the layers of the container, in caching order
+│   ├── src/ComposerProject.php  # what composer.json and composer.lock say: PHP version, extensions, directories
+│   ├── src/Dependencies.php     # enum of the dependencies setting, and its Composer commands
 │   ├── src/Stability.php        # enum of the minimumStability setting
 │   └── dagger-module.toml
 ├── docs/architecture.md        # target architecture: what waits on upstream, and how the module uses it
@@ -24,37 +25,37 @@ dagger-php-module/
 ## Commands
 
 ```bash
-dagger check -l                  # list the checks (php/*, php/*/stale and tests/*)
-dagger generate -l               # list the generators: php/cs-fixer, php/rector, php/mago-format, dagger-php-sdk/generate
 dagger check                     # run everything: the tests module is the test suite
 dagger check tests               # only the tests of the module
-dagger check --env lowest        # everything with dependencies LOWEST, as CI does
+dagger check -l                  # list the checks
 dagger api call php info         # what the module detects on the project set in dagger.toml
-dagger api call php phpunit --args=--filter,X stdout   # some tests of that project; php/test runs them all
-dagger generate -y               # regenerate the SDK/client code after changing a module's signature, and run php's generators on tests/fixtures/library
+dagger api call php phpstan --args=src                      # one tool, with precise arguments
+dagger api call php --source=./tests/fixtures/failing info  # the same on another fixture
+dagger generate dagger-php-sdk/generate -y                  # regenerate the SDK/client code after changing a module's signature
 ```
 
-Run `dagger generate -y` after any change to the constructor, a function signature or an attribute, before `dagger check`.
+Run that last command after any change to the constructor, a function signature or an attribute, before `dagger check`. A plain `dagger generate -y` fails there: it also runs the generators of `php`, whose generated code no longer matches.
 
 A setting with a closed list of values is an enum (`#[DaggerObject]`): Dagger reads it in any case, and refuses another value with the list of valid ones.
 
 ## Design rules
 
-- Settings are constructor arguments of `Php`. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
-- The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container: nothing executes until a check or function asks for a result. The one exception is `resolve()`, which asks Composer for the versions to install when `composer.lock` does not decide them.
-- A check takes no arguments: `dagger check` cannot pass any. A tool that needs per-run arguments, such as PHPUnit, is a function that takes them, and its check calls that function without any for the global pass. A setting (`phpunitArgs`) holds the project's default arguments, which the caller's replace. Fixed arguments of a tool that has no function are settings added to every run (`phpstanArgs`, `rectorArgs`, `phpcsArgs`).
-- A fixer is a generator (`#[Generate]`) that returns a Changeset, never a check: `dagger check` runs it as `<name>/stale`. A client receives a `Generator`, with `stale()` and `changeset()`: a test asserts on `stale()`. It returns an empty Changeset when its tool is not configured or left out of `tools`. Its Changeset is relative to the invocation directory (`Workspace::cwd()`): from below the project root, it covers that subdirectory only, and from outside the project it is empty.
-- A check or generator runs when its configuration file exists at the project root, or when its config setting (`phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`) names one; the setting is passed to the tool, never checked in the constructor. A check or generator is part of the `tools` setting.
-- The module names no framework. A framework-specific need goes through a generic setting (`commands`, `setup`, `globalPackages`, `environment`, a config setting).
-- One `sync()` per check, but for `commands`, which runs one per command to report them all. A check that has nothing to run returns without failing (Dagger has no "skipped" status); `info` and the `tools` setting expose what runs.
+- Settings are constructor arguments of `Php`; one that a function needs later is promoted, without `readonly`, which the SDK cannot restore. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
+- The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container: nothing executes until a check or function asks for a result. The one exception is `ProjectContainer::resolve()`, which asks Composer for the versions to install when `composer.lock` does not decide them.
+- One rule for every tool. It runs when its configuration file is at the project root or its `<tool>Args` setting is set, else its check passes and its generator changes nothing (Dagger has no "skipped" status). Its function takes an optional `args`, which replaces the setting. No other setting per tool: a configuration file elsewhere is an argument, and leaving a check out is `check.skip`. Mago has no `Args` setting: its three commands take different options, which `mago.toml` holds.
+- A check returns `void`, and its arguments are optional: `dagger check` passes none, `dagger api call` can. PHPUnit has a function apart, `phpunit`, because its container gives the output and the reports; the `test` check calls it.
+- A fixer is a generator (`#[Generate]`) that returns a Changeset, never a check: `dagger check` runs it as `<name>/stale`. A client receives a `Generator`, with `stale()` and `changeset()`: a test asserts on `stale()`. The CLI applies the Changeset from the current directory and nothing above it, so from below or outside the project a generator with changes to apply throws: an empty Changeset would read as clean code.
+- The module names no framework. A framework-specific need goes through a generic setting (`commands`, `setup`, `globalPackages`, `environment`, the arguments of a tool).
+- One `sync()` per check, but for `commands`, which runs one per command to report them all.
 - No fluent builder and no sub-objects. Each module function call starts a PHP process, so chained calls would pay that cost at every step.
-- Layer order is for caching: tools and extensions, then `globalPackages`, then the manifests (`composer.json`, `composer.lock`, `auth.json`) copied file by file with `withFile` (a `withDirectory` with `include` would key the layer on the whole project, and the PHP client cannot pass the list of files `withFiles` takes) and `composer install --no-scripts --no-autoloader`, then `mago --version` when a Mago check or generator can run, then the sources, then `dump-autoload`, then the `setup` commands, then the `services` bindings: a cached `setup` layer must not have written to a service. The Mago wrapper needs an autoloader to download its binary: the warm-up dumps a vendor-only one from a copy of `composer.json` without `autoload` and `autoload-dev`, whose paths come with the sources (a `classmap` on a missing path makes `dump-autoload` fail). Editing a source file must not invalidate the install or the Mago binary.
-- A function or check result is cached with no expiry. A time-dependent result (`composer audit`) is a function with an argument that enters its cache key (`cacheKey`), because a check takes no arguments.
+- Layer order is for caching: packages, extensions, then `globalPackages`, then what Composer reads (`composer.json`, `composer.lock`, `auth.json`, the path repositories of the project) and `composer install --no-scripts --no-autoloader`, then the Mago binary, then the sources, then `dump-autoload`, then the `setup` commands, then the `services` bindings: a cached `setup` layer must not have written to a service. Editing a source file must not invalidate the install or the Mago binary.
+- `vendor/bin` enters the `PATH` after `dump-autoload` only: a project that requires `composer/composer` has a `vendor/bin/composer` that does not run before.
+- A function or check result is cached with no expiry, except when it takes the `Workspace`. That is how `composer-audit` runs at every call, with a random variable so that its command does too.
 
 ## Daggerverse standards
 
 - `#[Doc]` on every class, function and parameter.
-- `#[ListOfType('string')]` on every `array` parameter, with a `@param list<string>` docblock.
+- `#[ListOfType(...)]` on every `array` parameter, with a `@param list<...>` docblock.
 - Code comments follow the global budget: one-line docblocks, no history.
 
 ## Tests
