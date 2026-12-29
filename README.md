@@ -347,4 +347,4 @@ To try your checkout on a real project, run `dagger module install path/to/dagge
 
 ## License
 
-Apache-2.0. See [LICENSE](php/LICENSE).
+MIT. See [LICENSE](LICENSE). The code generated in the `sdk` directories is under Apache-2.0, the license of the Dagger SDK.

@@ -3,7 +3,7 @@
   "description": "PHP toolchain for Dagger, configured from composer.json",
   "minimum-stability": "dev",
   "prefer-stable": true,
-  "license": "Apache-2.0",
+  "license": "MIT",
   "repositories": [
     {
       "type": "path",
