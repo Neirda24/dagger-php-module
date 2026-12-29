@@ -105,6 +105,16 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("baseDecidesThePhpVersion", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The base setting decides the PHP version, whatever composer.json requires, and refuses the version setting")
+            .withCheck
+        )
+        .withFunction(
+          function("refusesEnvironmentWithoutValue", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("An entry of the environment setting without a value fails")
+            .withCheck
+        )
+        .withFunction(
           function("buildIsLazy", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("Building the container runs nothing: only a result asked for runs the commands")
             .withCheck

@@ -18,6 +18,8 @@ dagger module install github.com/Neirda24/dagger-php-module/php@main
 
 No version is tagged yet, so the examples use `@main`. Releases will be tagged, and you should pin one when they are.
 
+A project that still has the `dagger.json` of Dagger 0.x runs `dagger workspace migrate` first.
+
 ## Quick start
 
 Run these commands from the root of your project, next to `composer.json`.
@@ -61,7 +63,7 @@ The command adds this table to `dagger.toml`, which you can also write by hand:
 skip = ["mago-lint", "mago-analyze"]
 ```
 
-Dagger ignores a name in `check.skip` that matches no check, without an error: `dagger check -l` shows what remains.
+`dagger check -l` prints the same check as `Php.magoLint`. `check.skip` takes the `mago-lint` form only. Dagger ignores a name that matches no check, without an error: `dagger check -l` shows what remains.
 
 ```shell
 dagger check php/phpstan          # one check
@@ -119,6 +121,8 @@ dagger api call php phpunit                                    # exits non-zero 
 dagger api call php phpunit stdout                             # prints PHPUnit's report when the tests pass too
 dagger api call php phpunit --args=--filter,CalculatorTest stdout
 ```
+
+`--args` splits its value on commas. An argument that holds one goes between double quotes: `--args='"--filter=/a{1,2}/"'`.
 
 `phpunit terminal` opens no shell when a test fails. To debug, open one with `dagger shell php/container` and run `vendor/bin/phpunit` by hand.
 
@@ -210,11 +214,11 @@ dagger module settings php version 8.4
 | --- | --- | --- | --- |
 | `path` | string | nearest `composer.json` | Directory of the project, relative to the workspace root |
 | `version` | string | from `composer.json` and `composer.lock` | PHP minor version, such as `8.4` |
-| `base` | container | `php:<version>-cli` | Container to start from. It must provide PHP |
+| `base` | container | `php:<version>-cli` | Container to start from. It must provide PHP. Its image decides the PHP version, so setting `version` too fails every check |
 | `extensions` | list of strings | none | PHP extensions to install, on top of the `ext-*` requirements |
 | `packages` | list of strings | none | System packages to install |
 | `ini` | list of strings | none | php.ini directives, as `key=value`. `memory_limit=-1` is always set |
-| `environment` | list of strings | none | Environment variables, as `KEY=VALUE` |
+| `environment` | list of strings | none | Environment variables, as `KEY=VALUE`. An entry without `=` fails every check |
 | `dependencies` | `LOCKED`, `LOWEST` or `HIGHEST` | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable`. The case does not matter |
 | `minimumStability` | `STABLE`, `RC`, `BETA`, `ALPHA` or `DEV` | the one of `composer.json` | Set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
@@ -232,6 +236,8 @@ dagger module settings php version 8.4
 | `phpcsArgs` | list of strings | none | Arguments added to every PHP_CodeSniffer run |
 
 A setting that is not a container, a directory or a secret can read an environment variable: `version = "env://PHP_VERSION"`. When the variable is not set, the default applies. A list takes its values separated by commas.
+
+Dagger ignores a misspelled setting when it runs a check. `dagger workspace doctor` reports it.
 
 `source` is a setting too, as `dagger module settings php` shows. It takes a directory, as a path or a `dag://` address, and exists for a calling module that passes the project as a directory (see [Use it from another module](#use-it-from-another-module)). In `dagger.toml`, set `path` instead: it tells the module where the project is in the workspace, which `info` shows and the generators need to write their changes in the right place.
 
@@ -251,11 +257,11 @@ dagger check
 
 ### A custom base image
 
-`base` takes a container, so it can point at the output of another module. This is useful to add a database or system libraries the `packages` setting cannot provide. A `dag://<module>/<function>` address names a function of another module installed in the workspace. Here, `php-with-db` of a module installed as `ci` returns the container:
+`base` takes a container, so it can point at the output of another module. This is useful to add a database or system libraries the `packages` setting cannot provide. A `dag://#<Module>.<function>` address names a function of another module installed in the workspace. Here, `phpWithDb` of a module installed as `ci` returns the container:
 
 ```toml
 [modules.php.settings]
-base = "dag://ci/php-with-db"
+base = "dag://#Ci.phpWithDb"
 ```
 
 ## Test against several dependency sets or PHP versions
@@ -385,9 +391,71 @@ dagger module settings worker path apps/worker
 
 `dagger check` then runs `api/phpstan`, `worker/phpstan` and the other checks of each project, and `dagger api call api phpunit` runs the tests of one of them.
 
+For a repository with many projects, such as a monorepo of components, install the module once and read the path from the environment. Each run covers one project.
+
+```toml
+[modules.php.settings]
+path = "env://COMPONENT"
+```
+
+```shell
+COMPONENT=src/Mailer dagger check
+```
+
+## Add your own checks
+
+A check that this module does not have, such as a linter of your framework, goes in a module of your project. It takes the project container from this module, with PHP, the extensions and the dependencies installed.
+
+```shell
+dagger module install github.com/dagger/php-sdk@v1.9.0
+dagger module init php --name ci
+```
+
+Replace the generated class in `.dagger/modules/ci/src/Ci.php`:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace DaggerModule;
+
+use Dagger\Attribute\Check;
+use Dagger\Attribute\DaggerFunction;
+use Dagger\Attribute\DaggerObject;
+use Dagger\Container;
+
+#[DaggerObject]
+final class Ci
+{
+    #[DaggerFunction]
+    public function __construct(private readonly Container $php)
+    {
+    }
+
+    #[DaggerFunction, Check]
+    public function lintYaml(): void
+    {
+        $this->php->withExec(['php', 'bin/console', 'lint:yaml', 'config'])->sync();
+    }
+}
+```
+
+Regenerate the module, then wire the container:
+
+```shell
+dagger generate
+dagger module settings ci php 'dag://#Php.container'
+dagger check ci/lint-yaml
+```
+
+The container follows the settings of `dagger.toml` and the environment chosen with `--env`.
+
+A library that ignores `composer.lock` in its `.gitignore` hides the one of the `ci` module too, and the second generation fails with `Cannot update only a partial set of packages without a lock file present`. Add `!/composer.lock` to `.dagger/modules/ci/.gitignore`. A later version of the PHP SDK does it for you.
+
 ## Use it from another module
 
-A Dagger module can call this module as a client. From the directory of your module:
+A Dagger module can also call this module as a client, with its own arguments. The client does not read the settings of `dagger.toml` nor `--env`: to run on the project as it is configured, [wire the container](#add-your-own-checks) instead. From the directory of your module:
 
 ```shell
 dagger module client add github.com/Neirda24/dagger-php-module/php@main
@@ -424,7 +492,8 @@ $fixes = $php->csFixer()->changeset();
 
 - The module reads `composer.json` and `composer.lock` once, when it loads. With `HIGHEST`, or with `LOCKED` and no `composer.lock`, it also runs `composer update --no-install` at every run, which takes about a second on a small project. Nothing else runs until a check or a function asks for a result.
 - Dependencies install from the manifests alone, before the sources are copied. Editing a source file keeps the `composer install` layer cached. A project with a `path` repository is the exception: Composer needs those directories, so the whole project goes in before the install. The `globalPackages` layer comes before the manifests, so editing them keeps it cached too.
-- `dagger check --since=main` and `dagger check --uncommitted` run only the checks that a change affects. The module reads one project, so a change outside it runs none of its checks, and a change to any file of the project runs them all.
+- `dagger check --since=main` and `dagger check --uncommitted` run only the checks that a change affects. The module reads one project, so a change outside it runs none of its checks, and a change to any file of the project runs them all. `exclude = ["docs", "*.md"]` keeps the documentation from counting.
+- A CI job on a new engine pulls the images and compiles the extensions first, which takes about a minute with `intl` and `zip`. Put several commands in one job, as `run:` steps, or point `base` at an image that already has the extensions.
 - The Composer cache is a Dagger cache volume, shared by every project. PHPStan has its own cache volume per project.
 - The Composer package of Mago downloads the `mago` binary (about 11 MB) the first time it runs. When Mago can run, the build runs `mago --version` after the install and before the sources, with an autoloader of the dependencies alone, so the two Mago checks and the Mago generator share one download and editing a source file keeps it cached.
 - A check or generator with no configuration file returns without running anything. It still starts the module's PHP process, which adds about 0.1 to 0.2 seconds next to the checks that run.
@@ -433,7 +502,9 @@ $fixes = $php->csFixer()->changeset();
 ## Limitations
 
 - The official Debian-based `php` images are the default. Alpine images work through `base`, but are not tested.
-- The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. Composer plugins still run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts.
+- The install runs with `--no-scripts`, so `post-install-cmd` and `post-update-cmd` scripts do not run. Composer plugins still run. `composer dump-autoload --optimize` runs afterwards, with its `pre-autoload-dump` and `post-autoload-dump` scripts. An application that builds its cache or its assets in `post-install-cmd`, as Symfony applications do, can fail its tests until it also runs them from `post-autoload-dump`: `"post-autoload-dump": ["@auto-scripts"]`.
+- Files that `.gitignore` excludes never enter the container, including assets that an earlier CI step built.
+- Dagger runs Linux containers: keep another tool for the Windows and macOS rows of a matrix.
 - A check with nothing to run passes, and a generator with nothing to run changes nothing. Use `info` and the `tools` setting to see and enforce what runs.
 - `dagger generate` refuses two generators that change the same file: run them one at a time.
 - `dagger check` does not run the tests: call `phpunit`.

@@ -4,7 +4,7 @@ type ModuleTypes {
   pub all: [TypeDef!]! {
     [
       typeDef.withObject("Php", description: "PHP toolchain: Composer, PHPStan, PHP_CodeSniffer and Mago checks, PHP-CS-Fixer, Rector and Mago format generators, and a PHPUnit function, configured from composer.json")
-        .withField("phpVersion", typeDef.withKind(TypeDefKind.STRING_KIND), description: "PHP minor version the project runs on")
+        .withField("phpVersion", typeDef.withKind(TypeDefKind.STRING_KIND), description: "PHP minor version the project runs on. Empty with the base setting, which brings its own")
         .withFunction(
           function("info", typeDef.withKind(TypeDefKind.STRING_KIND))
             .withDescription("What the module found in the project and what each check will run")
@@ -78,7 +78,7 @@ type ModuleTypes {
             .withArg("source", typeDef.withOptional(true).withObject("Directory"), description: "Project directory to use instead of reading it from the workspace")
             .withArg("path", typeDef.withKind(TypeDefKind.STRING_KIND), description: "Directory of the project, relative to the workspace root. Empty: the nearest composer.json above the current directory", defaultValue: ("\"\"" :: Dagger.JSON!))
             .withArg("version", typeDef.withKind(TypeDefKind.STRING_KIND), description: "PHP minor version, such as 8.4. Empty: the lowest version composer.json and composer.lock allow", defaultValue: ("\"\"" :: Dagger.JSON!))
-            .withArg("base", typeDef.withOptional(true).withObject("Container"), description: "Container to start from instead of the official php image. It must provide PHP")
+            .withArg("base", typeDef.withOptional(true).withObject("Container"), description: "Container to start from instead of the official php image. It must provide PHP, and excludes the version setting")
             .withArg("extensions", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "PHP extensions to install, on top of the ext-* requirements of composer.json", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("packages", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "System packages to install", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("ini", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "php.ini directives, as key=value", defaultValue: ("[]" :: Dagger.JSON!))

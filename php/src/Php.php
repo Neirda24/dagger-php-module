@@ -93,7 +93,7 @@ final class Php
     ];
 
     #[DaggerFunction]
-    #[Doc('PHP minor version the project runs on')]
+    #[Doc('PHP minor version the project runs on. Empty with the base setting, which brings its own')]
     public string $phpVersion;
 
     private string $versionReason;
@@ -187,7 +187,7 @@ final class Php
         string $path = '',
         #[Doc('PHP minor version, such as 8.4. Empty: the lowest version composer.json and composer.lock allow')]
         string $version = '',
-        #[Doc('Container to start from instead of the official php image. It must provide PHP')]
+        #[Doc('Container to start from instead of the official php image. It must provide PHP, and excludes the version setting')]
         ?Container $base = null,
         #[ListOfType('string')]
         #[Doc('PHP extensions to install, on top of the ext-* requirements of composer.json')]
@@ -245,6 +245,10 @@ final class Php
             throw new InvalidArgumentException('The minimumStability setting needs the dependencies setting LOWEST or HIGHEST: with LOCKED, composer.lock decides the versions.');
         }
 
+        if (null !== $base && '' !== $version) {
+            throw new InvalidArgumentException("The version setting ({$version}) has no effect with the base setting, whose image decides the PHP version. Remove one of them.");
+        }
+
         $this->dependencies = $dependencies;
         $this->customBase = null !== $base;
         $this->settingExtensions = ComposerProject::installable($extensions);
@@ -295,7 +299,7 @@ final class Php
 
         return implode("\n", [
             "project       {$this->where()}",
-            "php           {$this->phpVersion}: {$this->versionReason}",
+            'php           ' . (true === $this->customBase ? $this->versionReason : "{$this->phpVersion}: {$this->versionReason}"),
             "image         {$image}",
             'extensions    ' . ([] === $extensions ? 'none to install' : implode(', ', $extensions)),
             "dependencies  {$this->dependencies->value} ({$lock})",
@@ -527,9 +531,11 @@ final class Php
         $locked = Dependencies::Locked === $this->dependencies;
 
         $composerProject = new ComposerProject($composer, $lock, lockSetsVersion: $locked);
-        [$this->phpVersion, $this->versionReason] = '' !== $version
-            ? [$version, 'version setting']
-            : $composerProject->phpVersion();
+        [$this->phpVersion, $this->versionReason] = match (true) {
+            $this->customBase => ['', 'the one of the base setting'],
+            '' !== $version => [$version, 'version setting'],
+            default => $composerProject->phpVersion(),
+        };
         $this->composerExtensions = $composerProject->extensions();
         $this->binDir = $composerProject->binDir();
         $this->vendorDir = $composerProject->vendorDir();
@@ -593,7 +599,7 @@ final class Php
 
         foreach ($environment as $variable) {
             if (false === str_contains($variable, '=')) {
-                continue;
+                throw new InvalidArgumentException("The environment setting expects KEY=VALUE, got \"{$variable}\".");
             }
 
             [$name, $value] = explode('=', $variable, 2);

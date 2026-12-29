@@ -41,7 +41,7 @@ A setting with a closed list of values is an enum (`#[DaggerObject]`): Dagger re
 ## Design rules
 
 - Settings are constructor arguments of `Php`. A new setting is a new argument with `#[Doc]`, and goes in the README settings table and the CHANGELOG.
-- The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container. It never runs a command: nothing executes until a check or function asks for a result.
+- The constructor only reads files (`entries`, `file()->contents()`) and builds a lazy container: nothing executes until a check or function asks for a result. The one exception is `resolve()`, which asks Composer for the versions to install when `composer.lock` does not decide them.
 - A check takes no arguments: `dagger check` cannot pass any. A tool that needs per-run arguments, such as PHPUnit, is a function, not a check. Fixed arguments of a check's tool are settings (`phpstanArgs`, `rectorArgs`, `phpcsArgs`).
 - A fixer is a generator (`#[Generate]`) that returns a Changeset, never a check: `dagger check` runs it as `<name>/stale`. A client receives a `Generator`, with `stale()` and `changeset()`: a test asserts on `stale()`. It returns an empty Changeset when its tool is not configured or left out of `tools`. Its Changeset is relative to the invocation directory (`Workspace::cwd()`): from below the project root, it covers that subdirectory only, and from outside the project it is empty.
 - A check or generator runs when its configuration file exists at the project root, or when its config setting (`phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`) names one; the setting is passed to the tool, never checked in the constructor. A check or generator is part of the `tools` setting.

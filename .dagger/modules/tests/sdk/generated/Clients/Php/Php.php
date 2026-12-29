@@ -23,7 +23,7 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * PHP minor version the project runs on
+     * PHP minor version the project runs on. Empty with the base setting, which brings its own
      */
     public function phpVersion(): string
     {

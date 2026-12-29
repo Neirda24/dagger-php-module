@@ -405,6 +405,31 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('The base setting decides the PHP version, whatever composer.json requires, and refuses the version setting')]
+    public function baseDecidesThePhpVersion(): void
+    {
+        $base = core()->container()->from('php:8.4-cli');
+        $source = self::project(['name' => 'acme/app', 'require' => ['php' => '>=8.7']]);
+
+        $info = PhpModule::php(ws: $this->ws, source: $source, base: $base)->info();
+        if (false === str_contains($info, 'php           the one of the base setting')) {
+            throw new RuntimeException("info should leave the PHP version to the base setting, it says: {$info}");
+        }
+
+        $both = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), base: $base, version: '8.3');
+        self::assertFails($both->composerValidate(), 'has no effect with the base setting', 'base with version');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('An entry of the environment setting without a value fails')]
+    public function refusesEnvironmentWithoutValue(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), environment: ['APP_ENV']);
+
+        self::assertFails($php->composerValidate(), 'expects KEY=VALUE, got "APP_ENV"', 'environment without a value');
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('Building the container runs nothing: only a result asked for runs the commands')]
     public function buildIsLazy(): void
     {
