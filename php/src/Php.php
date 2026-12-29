@@ -83,6 +83,13 @@ final class Php
         rm /tmp/dagger-php-mago.json
         exec "$1" --version
         SH;
+    // Runs a tool of the project, or the one of the PATH, where globalPackages puts its own.
+    private const TOOL_RUNNER = <<<'SH'
+        bin=$1 missing=$2
+        shift 2
+        test -x "$bin" || bin=$(command -v "${bin##*/}") || { echo "$missing" >&2; exit 1; }
+        exec "$bin" "$@"
+        SH;
     private const TOOL_PACKAGES = [
         'phpstan' => ['phpstan/phpstan'],
         'cs-fixer' => ['friendsofphp/php-cs-fixer', 'php-cs-fixer/shim'],
@@ -384,7 +391,7 @@ final class Php
         $this->tool(
             "{$this->binDir}/phpcs",
             ['-q', ...$standard, ...$this->phpcsArgs],
-            "{$this->phpcsConfig} exists but {$this->binDir}/phpcs does not: require squizlabs/php_codesniffer in require-dev.",
+            "{$this->phpcsConfig} exists but {$this->binDir}/phpcs does not: require squizlabs/php_codesniffer in require-dev or in the globalPackages setting.",
         )->sync();
     }
 
@@ -453,11 +460,7 @@ final class Php
         #[Doc('PHPUnit arguments')]
         array $args = [],
     ): Container {
-        return $this->tool(
-            "{$this->binDir}/phpunit",
-            $args,
-            "{$this->binDir}/phpunit does not exist: require phpunit/phpunit in require-dev.",
-        );
+        return $this->phpunitRun($args);
     }
 
     /**
@@ -471,15 +474,10 @@ final class Php
         array $args = [],
     ): Directory {
         $guard = 'php -r \'exit(extension_loaded("pcov") || extension_loaded("xdebug") ? 0 : 1);\''
-            . ' || { echo "Coverage needs the pcov or xdebug extension: add one of them to the extensions setting." >&2; exit 1; }; exec "$@"';
+            . ' || { echo "Coverage needs the pcov or xdebug extension: add one of them to the extensions setting." >&2; exit 1; }';
+        $env = $this->env->withEnvVariable('XDEBUG_MODE', 'coverage')->withExec(['sh', '-c', $guard]);
 
-        return $this->env
-            ->withEnvVariable('XDEBUG_MODE', 'coverage')
-            ->withExec([
-                'sh', '-c', $guard, 'sh', "{$this->binDir}/phpunit",
-                '--coverage-html', '/coverage/html', '--coverage-clover', '/coverage/clover.xml',
-                ...$args,
-            ])
+        return $this->phpunitRun(['--coverage-html', '/coverage/html', '--coverage-clover', '/coverage/clover.xml', ...$args], $env)
             ->directory('/coverage');
     }
 
@@ -726,6 +724,19 @@ final class Php
     /**
      * @param list<string> $args
      */
+    private function phpunitRun(array $args, ?Container $env = null): Container
+    {
+        return $this->tool(
+            "{$this->binDir}/phpunit",
+            $args,
+            "{$this->binDir}/phpunit does not exist: require phpunit/phpunit in require-dev or in the globalPackages setting.",
+            $env,
+        );
+    }
+
+    /**
+     * @param list<string> $args
+     */
     private function phpstanRun(array $args): Container
     {
         $cache = 'dagger-php-phpstan-' . substr(md5($this->projectName), 0, 12);
@@ -734,7 +745,7 @@ final class Php
         return $this->tool(
             "{$this->binDir}/phpstan",
             ['analyse', '--no-progress', ...$config, ...$args],
-            "{$this->phpstanConfig} exists but {$this->binDir}/phpstan does not: require phpstan/phpstan in require-dev.",
+            "{$this->phpstanConfig} exists but {$this->binDir}/phpstan does not: require phpstan/phpstan in require-dev or in the globalPackages setting.",
             $this->env->withMountedCache('/tmp/phpstan', core()->cacheVolume($cache)),
         );
     }
@@ -746,7 +757,7 @@ final class Php
         return $this->tool(
             "{$this->binDir}/php-cs-fixer",
             ['fix', '--show-progress=none', '--using-cache=no', ...$config],
-            "{$this->csFixerConfig} exists but {$this->binDir}/php-cs-fixer does not: require friendsofphp/php-cs-fixer in require-dev.",
+            "{$this->csFixerConfig} exists but {$this->binDir}/php-cs-fixer does not: require friendsofphp/php-cs-fixer in require-dev or in the globalPackages setting.",
         );
     }
 
@@ -757,7 +768,7 @@ final class Php
         return $this->tool(
             "{$this->binDir}/rector",
             ['process', '--no-progress-bar', ...$config, ...$this->rectorArgs],
-            "{$this->rectorConfig} exists but {$this->binDir}/rector does not: require rector/rector in require-dev.",
+            "{$this->rectorConfig} exists but {$this->binDir}/rector does not: require rector/rector in require-dev or in the globalPackages setting.",
         );
     }
 
@@ -771,7 +782,7 @@ final class Php
         return $this->tool(
             "{$this->binDir}/mago",
             [...$config, ...$command],
-            "{$this->magoConfig} exists but {$this->binDir}/mago does not: require " . self::MAGO_PACKAGE . ' in require-dev.',
+            "{$this->magoConfig} exists but {$this->binDir}/mago does not: require " . self::MAGO_PACKAGE . ' in require-dev or in the globalPackages setting.',
         );
     }
 
@@ -780,9 +791,7 @@ final class Php
      */
     private function tool(string $binary, array $args, string $missing, ?Container $env = null): Container
     {
-        $guard = 'test -x ' . escapeshellarg($binary) . ' || { echo ' . escapeshellarg($missing) . ' >&2; exit 1; }; exec "$@"';
-
-        return ($env ?? $this->env)->withExec(['sh', '-c', $guard, 'sh', $binary, ...$args]);
+        return ($env ?? $this->env)->withExec(['sh', '-c', self::TOOL_RUNNER, 'sh', $binary, $missing, ...$args]);
     }
 
     /**

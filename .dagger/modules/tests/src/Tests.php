@@ -144,6 +144,29 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('coverage exports a report with pcov, and asks for an extension without it')]
+    public function coverageNeedsAnExtension(): void
+    {
+        $clover = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), extensions: ['pcov'])->coverage()->file('clover.xml')->contents();
+        if (false === str_contains($clover, 'Calculator.php')) {
+            throw new RuntimeException("clover.xml should cover Calculator.php, it holds:\n{$clover}");
+        }
+
+        try {
+            PhpModule::php(ws: $this->ws, source: $this->fixture('library'))->coverage()->sync();
+        } catch (QueryError $error) {
+            $stderr = $error->getErrorDetails()['extensions']['stderr'] ?? null;
+            if (true === is_string($stderr) && true === str_contains($stderr, 'add one of them to the extensions setting')) {
+                return;
+            }
+
+            throw $error;
+        }
+
+        throw new RuntimeException('coverage should fail without pcov nor xdebug, it passed');
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('On clean code, PHP_CodeSniffer and Mago pass and the rector and mago-format generators change nothing')]
     public function qualityPasses(): void
     {
@@ -329,6 +352,35 @@ final class Tests
         if (false === str_starts_with($installed, 'v6.4.')) {
             throw new RuntimeException("SYMFONY_REQUIRE=6.4.* should install symfony/console 6.4, it installed {$installed}");
         }
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('A tool that the project does not require runs from globalPackages, and fails with the package to add when it is nowhere')]
+    public function runsGlobalTools(): void
+    {
+        $source = self::project(['name' => 'acme/app'])
+            ->withFile('.php-cs-fixer.dist.php', $this->fixture('failing')->file('.php-cs-fixer.dist.php'))
+            ->withDirectory('src', $this->fixture('failing')->directory('src'));
+
+        $global = PhpModule::php(ws: $this->ws, source: $source, globalPackages: ['php-cs-fixer/shim']);
+        self::assertFails($global->csFixer()->stale(), self::STALE, 'cs-fixer from globalPackages');
+
+        $missing = PhpModule::php(ws: $this->ws, source: $source);
+        self::assertFails($missing->csFixer()->stale(), 'require friendsofphp/php-cs-fixer in require-dev or in the globalPackages setting', 'cs-fixer installed nowhere');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The tool of the project runs before the one of the PATH')]
+    public function prefersTheToolOfTheProject(): void
+    {
+        $base = core()->container()->from('php:8.4-cli')
+            ->withNewFile('/usr/local/bin/phpstan', "#!/bin/sh\necho from the PATH >&2\nexit 1\n", permissions: 0o755);
+
+        $library = PhpModule::php(ws: $this->ws, source: $this->fixture('library'), base: $base);
+        self::assertPasses($library->phpstan(), 'phpstan of the project');
+
+        $source = $this->fixture('minimal')->withNewFile('phpstan.neon', '');
+        self::assertFails(PhpModule::php(ws: $this->ws, source: $source, base: $base)->phpstan(), 'from the PATH', 'phpstan of the PATH');
     }
 
     #[DaggerFunction, Check]

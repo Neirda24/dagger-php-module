@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `phpunit` is a function that takes PHPUnit's arguments and returns its container: `dagger check` does not run the tests, and there is no `phpunitArgs` setting.
 - Config settings (`phpstanConfig`, `csFixerConfig`, `rectorConfig`, `phpcsConfig`, `magoConfig`) name a configuration file other than the default ones, for the checks, the generators and the baseline function.
 - `globalPackages` installs Composer packages globally, with their plugins allowed, before the project install. `minimumStability` sets `minimum-stability` for `LOWEST` and `HIGHEST`; `HIGHEST` runs `composer update --prefer-stable`, and `composer-validate` skips the lock check in both modes.
+- A check or generator runs its tool from the project's `vendor/bin`, or from the `PATH` when the project does not have it, so a tool can come from `globalPackages` or from the `base` image.
 - `setup` runs shell commands once the project is installed, such as the build of a cache or of assets. `info` names the `post-install-cmd` and `post-update-cmd` scripts that the install skips while `setup` is empty.
 - `info` names a tool that `composer.json` requires but no configuration file enables, and so does the failure of a check that the `tools` setting lists.
 - Dependencies install from the manifests before the sources are copied, with a Composer cache volume and a PHPStan cache volume per project. The two Mago checks and the Mago generator share one download of the `mago` binary.

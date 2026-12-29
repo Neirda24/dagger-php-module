@@ -35,6 +35,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("coverageNeedsAnExtension", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("coverage exports a report with pcov, and asks for an extension without it")
+            .withCheck
+        )
+        .withFunction(
           function("qualityPasses", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("On clean code, PHP_CodeSniffer and Mago pass and the rector and mago-format generators change nothing")
             .withCheck
@@ -82,6 +87,16 @@ type ModuleTypes {
         .withFunction(
           function("installsGlobalPackages", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("A global Composer plugin, given as name=constraint, applies to the install: symfony/flex with SYMFONY_REQUIRE pins symfony/console")
+            .withCheck
+        )
+        .withFunction(
+          function("runsGlobalTools", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("A tool that the project does not require runs from globalPackages, and fails with the package to add when it is nowhere")
+            .withCheck
+        )
+        .withFunction(
+          function("prefersTheToolOfTheProject", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The tool of the project runs before the one of the PATH")
             .withCheck
         )
         .withFunction(

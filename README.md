@@ -72,7 +72,14 @@ dagger check 'php/mago-*'         # a pattern
 
 A tool whose configuration file is missing is skipped: its check passes, as Dagger has no "skipped" status, and its generator changes nothing. Use `info` to see what runs, and the `tools` setting to require tools (see [Settings](#settings)).
 
-A configured tool whose binary is not installed fails with a message naming the Composer package to add to `require-dev`.
+A tool runs from the project's `vendor/bin`, or from the `PATH` when the project does not have it: a tool that you keep out of `require-dev` goes in `globalPackages`, or in the `base` image.
+
+```toml
+[modules.php.settings]
+globalPackages = ["friendsofphp/php-cs-fixer"]
+```
+
+A configured tool that is in neither fails with a message naming the Composer package to add.
 
 ## Generators
 
@@ -166,7 +173,7 @@ Checks and generators take no arguments: the `phpstanArgs`, `rectorArgs` and `ph
 - **Extensions.** Every `ext-*` of `require` and `require-dev`, and of the packages in `composer.lock`, plus the `extensions` setting, installed with [mlocati/php-extension-installer](https://github.com/mlocati/docker-php-extension-installer). Extensions compiled into every official image from 8.1 to 8.6 are not installed. `mbstring` is not one of them: `php:8.6-cli` lacks it.
 - **Image.** `php:<version>-cli`, unless the `base` setting gives another container. `git` and `unzip` are always installed, plus the `packages` setting.
 - **Excluded paths.** `vendor`, `.dagger`, `.git` and `node_modules` never enter the container, nor, when the project is read from the workspace, the files `.gitignore` excludes. The `exclude` setting adds more.
-- **Binaries.** Tools run from `config.bin-dir` of `composer.json`, `vendor/bin` by default.
+- **Binaries.** Tools run from `config.bin-dir` of `composer.json`, `vendor/bin` by default, then from the `PATH`, which holds the binaries of `globalPackages`.
 - **Configuration files.** Each check and generator looks for its configuration file at the project root, in the order of the [checks](#checks) and [generators](#generators) tables. A config setting such as `phpstanConfig` names another file and passes it to the tool (`--configuration`, `--config` or `--standard`). The module does not check that the file exists: the tool reports it.
 - **Required but not configured.** When `require` or `require-dev` lists `phpstan/phpstan`, `friendsofphp/php-cs-fixer`, `php-cs-fixer/shim`, `rector/rector`, `squizlabs/php_codesniffer` or `carthage-software/mago` and no configuration file is found, `info` says so on the tool's row, for example `not configured (no phpstan.neon, phpstan.neon.dist, phpstan.dist.neon): phpstan/phpstan is required, add a configuration file to run it`. The check still passes and the generator changes nothing, unless the `tools` setting lists it.
 - **Composer scripts.** The install runs with `--no-scripts`. When `composer.json` has a `post-install-cmd` or a `post-update-cmd` and the `setup` setting is empty, `info` says that they do not run (see [Prepare the project](#prepare-the-project)).
@@ -224,7 +231,7 @@ dagger module settings php version 8.4
 | `dependencies` | `LOCKED`, `LOWEST` or `HIGHEST` | `LOCKED` | `LOCKED`: `composer install`. `LOWEST`: `composer update --prefer-lowest --prefer-stable`. `HIGHEST`: `composer update --prefer-stable`. The case does not matter |
 | `minimumStability` | `STABLE`, `RC`, `BETA`, `ALPHA` or `DEV` | the one of `composer.json` | Set with `composer config minimum-stability` before the install. Only with `LOWEST` or `HIGHEST`: with `LOCKED` every check fails |
 | `installFlags` | list of strings | none | Extra flags for `composer install` or `composer update` |
-| `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install |
+| `globalPackages` | list of strings | none | Composer packages to install globally before the project, as `vendor/package`, optionally followed by a constraint after `:`, `=` or a space (`vendor/package:^2.0`). Their Composer plugins are allowed and apply to the project install. Their binaries run when the project does not have the tool |
 | `setup` | list of strings | none | Shell commands to run in the project once it is installed, in order. See [Prepare the project](#prepare-the-project) |
 | `composerAuth` | secret | none | Value of `COMPOSER_AUTH`, for private packages |
 | `tools` | list of strings | every tool with a configuration file | Checks and generators to run: `composer-validate`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze`, `cs-fixer`, `rector`, `mago-format`. A listed one without its configuration file fails. A check not listed passes and a generator not listed changes nothing. An unknown name fails every check and generator |
