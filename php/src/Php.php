@@ -306,7 +306,7 @@ final class Php
         $none = core()->directory();
 
         return core()
-            ->checkResult($exitCode, 0 === $exitCode ? '' : self::summary($run->stdout()))
+            ->checkResult($exitCode, 0 === $exitCode && \in_array('--testdox', $this->phpunitArgs, true) ? $run->stdout() : self::summary($run->stdout()))
             ->withChanges($none->withDirectory("{$this->root}/{$this->reports}/phpunit", $run->directory(self::REPORTS))->changes($none));
     }
 
@@ -515,10 +515,10 @@ final class Php
         return [] === $args ? $default : $args;
     }
 
-    /** The result line of PHPUnit and its counts, which a cached failure does not log again. */
+    /** The result line of PHPUnit and its counts, which a cached run does not log again. */
     private static function summary(string $output): string
     {
-        return 1 === preg_match('/^.+\RTests: .+$/m', $output, $matches) ? $matches[0] : '';
+        return 1 === preg_match('/^OK \(.+\)$|^.+\RTests: .+$/m', $output, $matches) ? $matches[0] : '';
     }
 
     /**
