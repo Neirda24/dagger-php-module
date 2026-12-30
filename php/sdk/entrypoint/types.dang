@@ -25,8 +25,8 @@ type ModuleTypes {
             .withArg("ws", typeDef.withObject("Workspace"), description: "The workspace, filled in by Dagger, which caches no function that takes it")
         )
         .withFunction(
-          function("test", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Run the tests: calls the phpunit function without arguments")
+          function("test", typeDef.withObject("CheckResult"))
+            .withDescription("Run the tests and keep their reports: junit.xml, and what phpunitArgs writes to /reports")
             .withCheck
         )
         .withFunction(

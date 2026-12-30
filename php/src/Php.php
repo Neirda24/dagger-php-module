@@ -12,9 +12,11 @@ use Dagger\Attribute\Generate;
 use Dagger\Attribute\ListOfType;
 use Dagger\Changeset;
 use Dagger\ChangesetsMergeConflict;
+use Dagger\CheckResult;
 use Dagger\Container;
 use Dagger\Directory;
 use Dagger\File;
+use Dagger\ReturnType;
 use Dagger\Secret;
 use Dagger\Service;
 use Dagger\Workspace;
@@ -35,6 +37,7 @@ use function explode;
 use function implode;
 use function in_array;
 use function ltrim;
+use function preg_match;
 use function preg_replace_callback;
 use function random_bytes;
 use function rtrim;
@@ -48,6 +51,7 @@ use function Dagger\core;
 #[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project')]
 final class Php
 {
+    private const REPORTS = '/reports';
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
 
     // The configuration files that make a tool run, in the order it looks for them.
@@ -285,12 +289,22 @@ final class Php
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Run the tests: calls the phpunit function without arguments')]
-    public function test(): void
+    #[Doc('Run the tests and keep their reports: junit.xml, and what phpunitArgs writes to /reports')]
+    public function test(): CheckResult
     {
-        if (true === $this->runs('phpunit', $this->phpunitArgs)) {
-            $this->phpunit()->sync();
+        if (false === $this->runs('phpunit', $this->phpunitArgs)) {
+            return core()->checkResult();
         }
+
+        $run = $this->env
+            ->withDirectory(self::REPORTS, core()->directory())
+            ->withExec(['phpunit', '--log-junit', self::REPORTS . '/junit.xml', ...$this->phpunitArgs], expect: ReturnType::ANY);
+
+        $exitCode = $run->exitCode();
+
+        return core()
+            ->checkResult($exitCode, 0 === $exitCode ? '' : self::summary($run->stdout()))
+            ->withReport('phpunit', $run->directory(self::REPORTS));
     }
 
     /**
@@ -496,6 +510,12 @@ final class Php
     private static function args(array $args, array $default): array
     {
         return [] === $args ? $default : $args;
+    }
+
+    /** The result line of PHPUnit and its counts, which a cached failure does not log again. */
+    private static function summary(string $output): string
+    {
+        return 1 === preg_match('/^.+\RTests: .+$/m', $output, $matches) ? $matches[0] : '';
     }
 
     /**

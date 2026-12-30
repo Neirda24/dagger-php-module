@@ -1,0 +1,17 @@
+{
+    "name": "dagger/clients-core",
+    "version": "1.0.0",
+    "description": "Dagger PHP SDK core client",
+    "type": "library",
+    "homepage": "https://dagger.io",
+    "license": "Apache-2.0",
+    "require": {
+        "php": ">=8.2",
+        "dagger/dagger": "1.0.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Dagger\\": "generated/"
+        }
+    }
+}
