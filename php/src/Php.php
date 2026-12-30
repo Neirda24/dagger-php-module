@@ -173,6 +173,8 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Default arguments of rector process')]
         private array $rectorArgs = [],
+        #[Doc('Directory of the project where dagger check -y writes the reports of the checks, one subdirectory for each tool')]
+        private string $reports = 'reports',
     ) {
         if (null !== $minimumStability && Dependencies::Locked === $dependencies) {
             throw new InvalidArgumentException('The minimumStability setting needs the dependencies setting LOWEST or HIGHEST: LOCKED runs composer install, which leaves composer.json as it is.');
@@ -289,7 +291,7 @@ final class Php
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Run the tests and keep their reports: junit.xml, and what phpunitArgs writes to /reports')]
+    #[Doc('Run the tests and give their reports, for dagger check -y to write: junit.xml, and what phpunitArgs writes to /reports')]
     public function test(): CheckResult
     {
         if (false === $this->runs('phpunit', $this->phpunitArgs)) {
@@ -301,10 +303,11 @@ final class Php
             ->withExec(['phpunit', '--log-junit', self::REPORTS . '/junit.xml', ...$this->phpunitArgs], expect: ReturnType::ANY);
 
         $exitCode = $run->exitCode();
+        $none = core()->directory();
 
         return core()
             ->checkResult($exitCode, 0 === $exitCode ? '' : self::summary($run->stdout()))
-            ->withReport('phpunit', $run->directory(self::REPORTS));
+            ->withChanges($none->withDirectory("{$this->root}/{$this->reports}/phpunit", $run->directory(self::REPORTS))->changes($none));
     }
 
     /**

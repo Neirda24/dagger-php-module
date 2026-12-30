@@ -69,7 +69,7 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
-     * Run the tests and keep their reports: junit.xml, and what phpunitArgs writes to /reports
+     * Run the tests and give their reports, for dagger check -y to write: junit.xml, and what phpunitArgs writes to /reports
      */
     public function test(): \Dagger\Check
     {

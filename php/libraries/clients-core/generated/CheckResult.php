@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Dagger;
 
 /**
- * The outcome of a check, with what it produced whether it passed or failed.
+ * The outcome of a check, with the files it gave, whether it passed or failed.
  */
 class CheckResult extends Client\AbstractObject implements Client\IdAble, Node
 {
@@ -23,18 +23,7 @@ class CheckResult extends Client\AbstractObject implements Client\IdAble, Node
     }
 
     /**
-     * Add a report to the outcome.
-     */
-    public function withReport(string $name, Directory $directory): CheckResult
-    {
-        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('withReport');
-        $innerQueryBuilder->setArgument('name', $name);
-        $innerQueryBuilder->setArgument('directory', $directory);
-        return new \Dagger\CheckResult($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
-    }
-
-    /**
-     * Set the changes that would fix the check.
+     * Add files to write, such as the reports of the check or the fixes of what it found.
      */
     public function withChanges(Changeset $changes): CheckResult
     {
@@ -62,21 +51,7 @@ class CheckResult extends Client\AbstractObject implements Client\IdAble, Node
     }
 
     /**
-     * The reports of the check, one subdirectory for each name.
-     */
-    public function report(): ?Directory
-    {
-        $objectQueryBuilder = new \Dagger\Client\QueryBuilder('report');
-        $objectQueryBuilder->selectField('id');
-        $id = $this->queryLeaf($objectQueryBuilder, 'id');
-        if ($id === null) {
-            return null;
-        }
-        return $this->client->loadObjectFromId(\Dagger\Directory::class, new \Dagger\Id((string)$id), 'Directory');
-    }
-
-    /**
-     * The changes that would fix the check.
+     * The files the check gave to write, such as its reports or the fixes of what it found.
      */
     public function changes(): ?Changeset
     {

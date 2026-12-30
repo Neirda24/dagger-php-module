@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace Dagger;
 
 /**
- * One deferred check. Reading pass, error, report, changes, or sync runs it.
+ * One deferred check. Reading pass, error, changes, or sync runs it.
  */
 class Check extends Client\AbstractObject implements Client\IdAble, Node
 {
@@ -55,21 +55,7 @@ class Check extends Client\AbstractObject implements Client\IdAble, Node
     }
 
     /**
-     * Run the check and return the reports it gave, passed or failed, if any.
-     */
-    public function report(): ?Directory
-    {
-        $objectQueryBuilder = new \Dagger\Client\QueryBuilder('report');
-        $objectQueryBuilder->selectField('id');
-        $id = $this->queryLeaf($objectQueryBuilder, 'id');
-        if ($id === null) {
-            return null;
-        }
-        return $this->client->loadObjectFromId(\Dagger\Directory::class, new \Dagger\Id((string)$id), 'Directory');
-    }
-
-    /**
-     * Run the check and return the changes that would fix it, if it gave any.
+     * Run the check and return the files it gave to write, passed or failed, if any: its reports, or the fixes of what it found.
      */
     public function changes(): ?Changeset
     {
@@ -89,5 +75,19 @@ class Check extends Client\AbstractObject implements Client\IdAble, Node
     {
         $leafQueryBuilder = new \Dagger\Client\QueryBuilder('assertion');
         return (string)$this->queryLeaf($leafQueryBuilder, 'assertion');
+    }
+
+    /**
+     * An optional report produced by the check.
+     */
+    public function report(): ?Directory
+    {
+        $objectQueryBuilder = new \Dagger\Client\QueryBuilder('report');
+        $objectQueryBuilder->selectField('id');
+        $id = $this->queryLeaf($objectQueryBuilder, 'id');
+        if ($id === null) {
+            return null;
+        }
+        return $this->client->loadObjectFromId(\Dagger\Directory::class, new \Dagger\Id((string)$id), 'Directory');
     }
 }
