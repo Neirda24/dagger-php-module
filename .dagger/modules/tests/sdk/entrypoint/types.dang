@@ -120,6 +120,16 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("keepsTheCsFixerCache", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("PHP-CS-Fixer finds the cache of its last run, which is not one of its changes, and no other tool mounts it")
+            .withCheck
+        )
+        .withFunction(
+          function("csFixerReportsAViolationAgain", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("A violation that cs-fixer/stale reports, and that nobody fixes, fails the next run too")
+            .withCheck
+        )
+        .withFunction(
           function("appliesMinimumStability", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("minimumStability dev keeps stable versions with HIGHEST, passes composer-validate, and needs LOWEST or HIGHEST")
             .withCheck
