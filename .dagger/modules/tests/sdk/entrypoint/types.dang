@@ -125,6 +125,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("restoresTheSavedCaches", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("The cache function saves the caches in a directory that Git ignores, from which a tool starts when its volume is empty, and only then")
+            .withCheck
+        )
+        .withFunction(
           function("csFixerReportsAViolationAgain", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("A violation that cs-fixer/stale reports, and that nobody fixes, fails the next run too")
             .withCheck

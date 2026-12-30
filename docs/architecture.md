@@ -10,7 +10,7 @@ One module, `php`, exposes one object, `Php`. Its constructor reads the project'
 |---|---|---|
 | Check | `composer-validate`, `composer-audit`, `test`, `commands`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze` | Returns `void`, and passes without running anything when its tool is not configured |
 | Generator | `cs-fixer`, `rector`, `mago-format`, `codegen` | Returns the changes as a `Changeset`, empty when its tool or its setting is not configured; `dagger check` runs its `stale` check |
-| Function | `info`, `container`, `phpunit`, `coverage`, `phpstan-baseline`, `php-version` | Called with `dagger api call`, or from another module |
+| Function | `info`, `container`, `cache`, `phpunit`, `coverage`, `phpstan-baseline`, `php-version` | Called with `dagger api call`, or from another module |
 
 Every tool takes an optional `args`, which replaces the `<tool>Args` setting. `dagger check` passes none, so it does the global pass that the project configures; `dagger api call` runs the same tool on a part of the project.
 

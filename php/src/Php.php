@@ -32,6 +32,7 @@ use function bin2hex;
 use function count;
 use function dirname;
 use function explode;
+use function hash;
 use function implode;
 use function in_array;
 use function ltrim;
@@ -48,7 +49,9 @@ use function Dagger\core;
 #[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project')]
 final class Php
 {
-    private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
+    // Where the cache function saves the caches, in the project.
+    private const CACHE_DIR = '.dagger-php-cache';
+    private const DEFAULT_EXCLUDE = ['vendor', '.dagger', self::CACHE_DIR, '**/.git', '**/node_modules'];
 
     // The configuration files that make a tool run, in the order it looks for them.
     private const CONFIGS = [
@@ -81,9 +84,11 @@ final class Php
 
     private string $report;
 
-    private string $phpstanCacheKey;
+    private string $phpstanCache;
 
-    private string $csFixerCacheKey;
+    private string $csFixerCache;
+
+    private ?Directory $savedCache = null;
 
     private Container $env;
 
@@ -224,8 +229,11 @@ final class Php
         $env = ProjectContainer::withProjectTools($env, $composer, $setup);
         // What tells the rows of a matrix apart, as PHPStan and PHP-CS-Fixer discard the cache of another PHP version or configuration.
         $environmentKey = [$composer->name(), $this->root, $this->phpVersion, $dependencies->value, $minimumStability?->value, ...$environment];
-        $this->phpstanCacheKey = implode(' ', [...$environmentKey, ...$phpstanArgs]);
-        $this->csFixerCacheKey = implode(' ', [...$environmentKey, ...$csFixerArgs]);
+        $this->phpstanCache = 'phpstan-' . hash('xxh3', implode(' ', [...$environmentKey, ...$phpstanArgs]));
+        $this->csFixerCache = 'cs-fixer-' . hash('xxh3', implode(' ', [...$environmentKey, ...$csFixerArgs]));
+        // Without gitignore: Git ignores this directory.
+        $saved = null === $source ? $ws->directory($this->root, include: [self::CACHE_DIR]) : $source->filter(include: [self::CACHE_DIR]);
+        $this->savedCache = [] === $saved->entries() ? null : $saved->directory(self::CACHE_DIR);
 
         // After setup, whose layers are cached: what a command writes to a service would be missing from the next run.
         $hostnames = [];
@@ -261,6 +269,15 @@ final class Php
     public function container(): Container
     {
         return $this->env;
+    }
+
+    #[DaggerFunction]
+    #[Doc('The caches of PHPStan and PHP-CS-Fixer, to save in .dagger-php-cache at the root of the project: the tools start from it when the engine has no cache')]
+    public function cache(
+        #[Doc('The workspace, filled in by Dagger, which caches no function that takes it')]
+        Workspace $ws,
+    ): Directory {
+        return ProjectContainer::savedCaches($this->env, ['phpstan' => $this->phpstanCache, 'cs-fixer' => $this->csFixerCache], $this->savedCache);
     }
 
     #[DaggerFunction, Check]
@@ -367,7 +384,7 @@ final class Php
     ): void {
         $args = self::args($args, $this->phpstanArgs);
         if (true === $this->runs('phpstan', $args)) {
-            ProjectContainer::withPhpstanCache($this->env, $this->phpstanCacheKey)->withExec(['phpstan', 'analyse', '--no-progress', ...$args])->sync();
+            ProjectContainer::withCache($this->env, 'phpstan', $this->phpstanCache, $this->savedCache)->withExec(['phpstan', 'analyse', '--no-progress', ...$args])->sync();
         }
     }
 
@@ -376,7 +393,7 @@ final class Php
     public function phpstanBaseline(): File
     {
         // At the root of the project: the paths of a baseline are relative to its directory.
-        return ProjectContainer::withPhpstanCache($this->env, $this->phpstanCacheKey)
+        return ProjectContainer::withCache($this->env, 'phpstan', $this->phpstanCache, $this->savedCache)
             ->withExec(['phpstan', 'analyse', '--no-progress', ...$this->phpstanArgs, '--generate-baseline=phpstan-baseline.neon', '--allow-empty-baseline'])
             ->file('phpstan-baseline.neon');
     }
@@ -448,8 +465,8 @@ final class Php
             return $this->changes(null);
         }
 
-        return $this->changes(ProjectContainer::withCsFixerCache($this->env, $this->csFixerCacheKey)
-            ->withExec(['php-cs-fixer', 'fix', '--show-progress=none', '--cache-file=' . ProjectContainer::CS_FIXER_CACHE . '/cache.json', ...$args]));
+        return $this->changes(ProjectContainer::withCache($this->env, 'cs-fixer', $this->csFixerCache, $this->savedCache)
+            ->withExec(['php-cs-fixer', 'fix', '--show-progress=none', '--cache-file=' . ProjectContainer::CACHES['cs-fixer'] . '/cache.json', ...$args]));
     }
 
     /**

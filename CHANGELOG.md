@@ -13,8 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Generators: `php/cs-fixer`, `php/rector`, `php/mago-format` and `php/codegen`. `dagger generate` applies their fixes, and `dagger check` runs each as `php/<generator>/stale`, which fails with the patch while fixes remain. From a directory that is neither the project nor above it, one that has fixes to apply fails and says where to run it.
 - A tool runs when its configuration file is at the root of the project, or when its default arguments are set. Its binary comes from the project's `vendor/bin`, then from `globalPackages`, then from the image.
 - Every tool takes `--args` when it is called by hand, such as `dagger api call php phpstan --args=src/Mailer`. They replace its default arguments: the `phpunitArgs`, `phpstanArgs`, `phpcsArgs`, `csFixerArgs` and `rectorArgs` settings.
-- Functions: `info`, `container`, `phpunit`, `coverage`, `phpstan-baseline` and `php-version`. `phpunit` returns its container, and the `php/test` check calls it.
+- Functions: `info`, `container`, `cache`, `phpunit`, `coverage`, `phpstan-baseline` and `php-version`. `phpunit` returns its container, and the `php/test` check calls it.
 - PHPStan and PHP-CS-Fixer keep their cache from one run to the next, one per environment. Two runs on the same cache wait for each other.
+- `cache` returns those caches, to save in `.dagger-php-cache` in the project. The tools start from this directory when the engine has no cache, such as in CI or after a reset of Docker.
 - PHP version detection from `config.platform.php`, `require.php` and the `php` requirement of the packages of `composer.lock`, and a `version` setting to override it.
 - PHP extensions from the `ext-*` requirements of `composer.json` and `composer.lock` and from the `extensions` setting, installed with php-extension-installer.
 - `setup` runs shell commands once the project is installed. `info` names the `post-install-cmd` and `post-update-cmd` scripts that the install skips while `setup` is empty.
