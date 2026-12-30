@@ -244,6 +244,7 @@ final class Tests
         self::assertPasses($php->csFixer()->stale(), 'cs-fixer');
         self::assertPasses($php->rector()->stale(), 'rector');
         self::assertPasses($php->magoFormat()->stale(), 'mago-format');
+        self::assertPasses($php->codegen()->stale(), 'codegen');
     }
 
     #[DaggerFunction, Check]
@@ -611,6 +612,44 @@ final class Tests
         $failing = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), commands: ['exit 3', 'true', 'exit 4']);
         self::assertFails($failing->commands(), "2 of 3 commands failed:\n- exit 3 (exit code: 3", 'commands');
         self::assertFails($failing->commands(), "\n- exit 4 (exit code: 4", 'commands after a first failure');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('codegen returns the changes of all its commands, and none once their files are up to date')]
+    public function codegenWritesFiles(): void
+    {
+        $source = $this->fixture('minimal')->withNewFile('docs/api.md', "one\n")->withNewFile('docs/removed.md', '');
+        $commands = ['echo one > docs/api.md && echo two >> docs/api.md', 'rm -f docs/removed.md'];
+
+        $stale = PhpModule::php(ws: $this->ws, source: $source, codegen: $commands)->codegen();
+        self::assertFails($stale->stale(), self::STALE, 'codegen on files out of date');
+
+        $after = $stale->changeset()->after();
+        $page = $after->file('docs/api.md')->contents();
+        if ("one\ntwo\n" !== $page || ['api.md'] !== $after->directory('docs')->entries()) {
+            throw new RuntimeException("codegen should write \"one, two\" to docs/api.md and remove docs/removed.md, the page holds:\n{$page}");
+        }
+
+        $upToDate = PhpModule::php(ws: $this->ws, source: $after, codegen: $commands);
+        self::assertPasses($upToDate->codegen()->stale(), 'codegen on files up to date');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('codegen fails when two of its commands change the same file, even with the same content, and names them')]
+    public function codegenRefusesConflicts(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), codegen: ['touch other.md', 'echo one > api.md', 'echo one | tee api.md']);
+
+        self::assertFails($php->codegen()->stale(), 'conflict between "echo one > api.md" and "echo one | tee api.md"', 'codegen with two commands on one file');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('codegen fails when one of its commands fails, whatever the others write')]
+    public function codegenReportsAFailingCommand(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), codegen: ['touch written.txt', 'echo no such schema >&2; exit 3']);
+
+        self::assertFails($php->codegen()->stale(), 'no such schema', 'codegen with a failing command');
     }
 
     #[DaggerFunction, Check]

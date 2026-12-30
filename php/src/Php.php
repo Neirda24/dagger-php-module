@@ -11,6 +11,7 @@ use Dagger\Attribute\Doc;
 use Dagger\Attribute\Generate;
 use Dagger\Attribute\ListOfType;
 use Dagger\Changeset;
+use Dagger\ChangesetsMergeConflict;
 use Dagger\Container;
 use Dagger\Directory;
 use Dagger\File;
@@ -34,6 +35,7 @@ use function explode;
 use function implode;
 use function in_array;
 use function ltrim;
+use function preg_replace_callback;
 use function random_bytes;
 use function rtrim;
 use function str_pad;
@@ -43,7 +45,7 @@ use function trim;
 use function Dagger\core;
 
 #[DaggerObject]
-#[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector and Mago')]
+#[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project')]
 final class Php
 {
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
@@ -94,6 +96,7 @@ final class Php
      * @param list<string> $setup
      * @param list<Service> $services
      * @param list<string> $commands
+     * @param list<string> $codegen
      * @param list<string> $phpunitArgs
      * @param list<string> $phpstanArgs
      * @param list<string> $phpcsArgs
@@ -148,6 +151,9 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Shell commands of the commands check, such as the linters of a framework')]
         private array $commands = [],
+        #[ListOfType('string')]
+        #[Doc('Shell commands of the codegen generator, which write files to commit, such as a generated documentation. They run in parallel: join with && those that depend on each other')]
+        private array $codegen = [],
         #[ListOfType('string')]
         #[Doc('Default arguments of PHPUnit, for the test check and for the phpunit and coverage functions')]
         private array $phpunitArgs = [],
@@ -449,6 +455,38 @@ final class Php
         return $this->changes($this->run('rector', ['rector', 'process', '--no-progress-bar'], $args, $this->rectorArgs));
     }
 
+    #[DaggerFunction, Generate]
+    #[Doc('Run the commands of the codegen setting in parallel, and return all their changes. Fails when two of them change the same file')]
+    public function codegen(): Changeset
+    {
+        // The PHP client does not turn the objects of a list into their ID.
+        $changes = array_map(
+            fn (string $command): string => $this->changes($this->env->withExec(['sh', '-c', $command]))->id()->getValue(),
+            $this->codegen,
+        );
+
+        $merged = $this->changes(null)->withChangesets($changes, ChangesetsMergeConflict::FAIL_EARLY);
+
+        try {
+            $merged->sync();
+        } catch (QueryError $error) {
+            // The engine names the Changesets in conflict by their position in the list.
+            $command = fn (string $position): string => "\"{$this->codegen[(int) $position]}\"";
+            $message = preg_replace_callback(
+                '/changesets (\d+) and (\d+)/',
+                static fn (array $pair): string => "{$command($pair[1])} and {$command($pair[2])}",
+                $error->getMessage(),
+            );
+            if ($message === $error->getMessage()) {
+                throw $error;
+            }
+
+            throw new RuntimeException("{$message}\nJoin with && the commands of the codegen setting that change the same file.", previous: $error);
+        }
+
+        return $merged;
+    }
+
     /**
      * @param list<string> $args
      * @param list<string> $default
@@ -544,6 +582,7 @@ final class Php
                 'cs-fixer' => $tool('csFixer', $this->csFixerArgs),
                 'rector' => $tool('rector', $this->rectorArgs),
                 'mago-format' => $tool('mago', []),
+                'codegen' => [] === $this->codegen ? 'nothing to run: no codegen setting' : count($this->codegen) . ' of the codegen setting',
             ],
         ];
 

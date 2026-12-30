@@ -170,6 +170,21 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("codegenWritesFiles", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("codegen returns the changes of all its commands, and none once their files are up to date")
+            .withCheck
+        )
+        .withFunction(
+          function("codegenRefusesConflicts", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("codegen fails when two of its commands change the same file, even with the same content, and names them")
+            .withCheck
+        )
+        .withFunction(
+          function("codegenReportsAFailingCommand", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("codegen fails when one of its commands fails, whatever the others write")
+            .withCheck
+        )
+        .withFunction(
           function("reachesServices", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("The project container reaches a service of the services setting by its hostname, and info names it")
             .withCheck
