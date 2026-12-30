@@ -30,6 +30,7 @@ final class ProjectContainer
 {
     public const WORKDIR = '/app';
     public const COMPOSER = '/usr/local/bin/composer';
+    public const CS_FIXER_CACHE = '/tmp/php-cs-fixer';
 
     private const COMPOSER_IMAGE = 'composer:2';
     private const COMPOSER_HOME = '/composer';
@@ -168,6 +169,12 @@ final class ProjectContainer
     public static function withPhpstanCache(Container $env, string $key): Container
     {
         return $env->withMountedCache('/tmp/phpstan', core()->cacheVolume('dagger-php-phpstan-' . hash('xxh3', $key)), sharing: CacheSharingMode::LOCKED);
+    }
+
+    /** Outside the project, so that the cache file is not one of the changes, and locked, as two runs write to the same file. */
+    public static function withCsFixerCache(Container $env, string $key): Container
+    {
+        return $env->withMountedCache(self::CS_FIXER_CACHE, core()->cacheVolume('dagger-php-cs-fixer-' . hash('xxh3', $key)), sharing: CacheSharingMode::LOCKED);
     }
 
     /**

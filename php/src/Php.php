@@ -83,6 +83,8 @@ final class Php
 
     private string $phpstanCacheKey;
 
+    private string $csFixerCacheKey;
+
     private Container $env;
 
     /**
@@ -220,8 +222,10 @@ final class Php
             mago: true === isset($configs['mago']),
         );
         $env = ProjectContainer::withProjectTools($env, $composer, $setup);
-        // What tells the rows of a matrix apart, as PHPStan discards the cache of another PHP version or configuration.
-        $this->phpstanCacheKey = implode(' ', [$composer->name(), $this->root, $this->phpVersion, $dependencies->value, $minimumStability?->value, ...$environment, ...$phpstanArgs]);
+        // What tells the rows of a matrix apart, as PHPStan and PHP-CS-Fixer discard the cache of another PHP version or configuration.
+        $environmentKey = [$composer->name(), $this->root, $this->phpVersion, $dependencies->value, $minimumStability?->value, ...$environment];
+        $this->phpstanCacheKey = implode(' ', [...$environmentKey, ...$phpstanArgs]);
+        $this->csFixerCacheKey = implode(' ', [...$environmentKey, ...$csFixerArgs]);
 
         // After setup, whose layers are cached: what a command writes to a service would be missing from the next run.
         $hostnames = [];
@@ -439,7 +443,13 @@ final class Php
         #[Doc('Arguments of this run, instead of those of the csFixerArgs setting')]
         array $args = [],
     ): Changeset {
-        return $this->changes($this->run('csFixer', ['php-cs-fixer', 'fix', '--show-progress=none', '--using-cache=no'], $args, $this->csFixerArgs));
+        $args = self::args($args, $this->csFixerArgs);
+        if (false === $this->runs('csFixer', $args)) {
+            return $this->changes(null);
+        }
+
+        return $this->changes(ProjectContainer::withCsFixerCache($this->env, $this->csFixerCacheKey)
+            ->withExec(['php-cs-fixer', 'fix', '--show-progress=none', '--cache-file=' . ProjectContainer::CS_FIXER_CACHE . '/cache.json', ...$args]));
     }
 
     /**

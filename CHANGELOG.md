@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A tool runs when its configuration file is at the root of the project, or when its default arguments are set. Its binary comes from the project's `vendor/bin`, then from `globalPackages`, then from the image.
 - Every tool takes `--args` when it is called by hand, such as `dagger api call php phpstan --args=src/Mailer`. They replace its default arguments: the `phpunitArgs`, `phpstanArgs`, `phpcsArgs`, `csFixerArgs` and `rectorArgs` settings.
 - Functions: `info`, `container`, `phpunit`, `coverage`, `phpstan-baseline` and `php-version`. `phpunit` returns its container, and the `php/test` check calls it.
-- PHPStan keeps its result cache from one run to the next, one per environment. Two runs on the same cache wait for each other.
+- PHPStan and PHP-CS-Fixer keep their cache from one run to the next, one per environment. Two runs on the same cache wait for each other.
 - PHP version detection from `config.platform.php`, `require.php` and the `php` requirement of the packages of `composer.lock`, and a `version` setting to override it.
 - PHP extensions from the `ext-*` requirements of `composer.json` and `composer.lock` and from the `extensions` setting, installed with php-extension-installer.
 - `setup` runs shell commands once the project is installed. `info` names the `post-install-cmd` and `post-update-cmd` scripts that the install skips while `setup` is empty.

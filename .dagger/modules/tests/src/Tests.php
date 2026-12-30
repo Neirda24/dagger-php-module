@@ -9,6 +9,7 @@ use Dagger\Attribute\DaggerFunction;
 use Dagger\Attribute\DaggerObject;
 use Dagger\Attribute\Doc;
 use Dagger\CacheVolume;
+use Dagger\Changeset;
 use Dagger\Check as CheckResult;
 use Dagger\Clients\Php\Client as PhpModule;
 use Dagger\Clients\Php\Php;
@@ -445,6 +446,47 @@ final class Tests
         }
 
         PhpModule::php(ws: $this->ws, source: $source, base: $base)->container()->withExec(['test', '!', '-e', '/tmp/phpstan'])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('PHP-CS-Fixer finds the cache of its last run, which is not one of its changes, and no other tool mounts it')]
+    public function keepsTheCsFixerCache(): void
+    {
+        // Its only change is what the last run left in the cache file.
+        $base = core()->container()->from('php:8.4-cli')->withNewFile('/usr/local/bin/php-cs-fixer', <<<'SH'
+            #!/bin/sh
+            for arg in "$@"; do case "$arg" in --cache-file=*) cache="${arg#*=}" ;; esac; done
+            touch "$cache"
+            cp "$cache" last.txt
+            cp run.txt "$cache"
+            SH, permissions: 0o755);
+        $source = self::project(['name' => 'acme/cs-fixer-cache'])->withNewFile('.php-cs-fixer.php', '');
+        $fix = fn (string $run): Changeset => PhpModule::php(ws: $this->ws, source: $source->withNewFile('run.txt', $run), base: $base)
+            ->csFixer()->changeset();
+
+        $fix('first')->sync();
+        $second = $fix('second');
+        $last = $second->after()->file('last.txt')->contents();
+        if ('first' !== $last) {
+            throw new RuntimeException("PHP-CS-Fixer should find the cache of its last run, it found \"{$last}\"");
+        }
+
+        $added = $second->addedPaths();
+        if (['last.txt'] !== $added) {
+            throw new RuntimeException('The cache file should stay out of the changes, which add: ' . implode(', ', $added));
+        }
+
+        PhpModule::php(ws: $this->ws, source: $source, base: $base)->container()->withExec(['test', '!', '-e', '/tmp/php-cs-fixer'])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('A violation that cs-fixer/stale reports, and that nobody fixes, fails the next run too')]
+    public function csFixerReportsAViolationAgain(): void
+    {
+        foreach (['first', 'second'] as $run) {
+            $php = PhpModule::php(ws: $this->ws, source: $this->fixture('failing')->withNewFile('run.txt', $run));
+            self::assertFails($php->csFixer()->stale(), self::STALE, "cs-fixer, {$run} run");
+        }
     }
 
     #[DaggerFunction, Check]
