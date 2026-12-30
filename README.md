@@ -301,7 +301,7 @@ They go in `dagger.toml`, under `[modules.php.settings]`. `dagger workspace doct
 | `installFlags` | none | Extra flags for `composer install` or `composer update` |
 | `composerAuth` | none | Secret for [private packages](#private-packages) |
 | `globalPackages` | none | Composer packages to install globally before the project, such as `vendor/package:^2.0`. Their plugins apply to the install, and their binaries are in the `PATH`. Dagger keeps the version it installed until the setting changes |
-| `exclude` | none | Paths to leave out, on top of `vendor`, `.dagger`, `.git`, `node_modules` and what `.gitignore` excludes, even when Git tracks it |
+| `exclude` | none | Paths to leave out, on top of `vendor`, `.dagger`, `.git`, `node_modules` and what `.gitignore` excludes, even when Git tracks it. A pattern that starts with `!` [takes a path back](#good-to-know) |
 | `setup` | none | Shell commands that [prepare the project](#prepare-the-project) |
 | `services` | none | [Services](#services) the project reaches by their hostname. Written by hand: `dagger module settings` does not show lists of services |
 | `commands` | none | Shell commands of the [`commands` check](#your-own-commands) |
@@ -327,10 +327,11 @@ The PHP client cannot send a list of objects yet: `services` takes IDs, `[$datab
 ## Good to know
 
 - **Cache.** A check runs again when a file or a setting of the project changes: `exclude = ["docs", "*.md"]` keeps the documentation from counting. The dependencies install before the sources arrive, so editing a source file does not reinstall them.
+- **Your Dagger modules.** The tools do not see `.dagger`. When the configuration of one of them covers your own modules, as the finder of PHP-CS-Fixer can, take their sources back with `exclude = ["!.dagger/modules/*/src"]`, or `["!.dagger/src"]` for a module migrated from Dagger 0.x. What `.gitignore` excludes stays out, such as the `vendor` of a module: PHPStan does not find the classes of Dagger there.
 - **New releases.** With `HIGHEST`, `LOWEST`, or no `composer.lock`, the module asks Composer at every run which versions it would install, and installs again when the answer changes.
 - **Cold start.** A CI job on a new engine pulls the images and compiles the extensions, about a minute with `intl` and `zip`. Put several commands in one job, or point `base` at an image that has the extensions.
 - **Generators.** Run them from the root of the project, or above: Dagger applies no change above the current directory, so from elsewhere a generator that has changes to apply fails and says where to go. When two of them change the same file, `dagger generate` refuses to merge: run one at a time.
-- **Git.** `.git` never enters the container, so Composer cannot guess the version of the project. When a requirement needs it, add `COMPOSER_ROOT_VERSION=8.3.x-dev` to `environment`.
+- **Git.** Composer installs without `.git`, even when `exclude` takes it back, so it cannot guess the version of the project. When a requirement needs it, add `COMPOSER_ROOT_VERSION=8.3.x-dev` to `environment`.
 - **Path repositories.** Composer finds the ones inside the project, not those above it.
 - **Images.** The Debian-based `php` images are the default. Alpine works through `base`, but is not tested. Dagger runs Linux containers only.
 
