@@ -156,7 +156,7 @@ type ModuleTypes {
         )
         .withFunction(
           function("codegenRefusesConflicts", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("codegen fails when two of its commands change the same file, even with the same content")
+            .withDescription("codegen fails when two of its commands change the same file, even with the same content, and names them")
             .withCheck
         )
         .withFunction(

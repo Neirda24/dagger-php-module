@@ -192,8 +192,8 @@ codegen = [
 
 The entries run in parallel, each from the same container. Within an entry, `&&` runs commands in order and stops at the first that fails. `dagger generate php/codegen` applies what they all changed. `dagger check` runs `php/codegen/stale`, which fails with the patch while a file is out of date.
 
-- Two entries that change the same file fail the generator, even when they write the same content: the error names the file. Join them with `&&`.
-- When an entry fails, so does the generator, and it applies nothing. `phpcbf` exits with 1 after a fix in PHP_CodeSniffer 3, not in 4.
+- Two entries that change the same file fail the generator, even when they write the same content: the error names the file and both entries. Join them with `&&`.
+- When an entry fails, so does the generator, and `dagger generate` applies nothing, not even the fixes of the other generators. Leave a command that only checks in `commands`. `phpcbf` exits with 1 after a fix in PHP_CodeSniffer 3, not in 4.
 - When `cs-fixer`, `rector` or `mago-format` also covers the files an entry writes, end the entry with the same tool on those files, as above. Otherwise each generator undoes the other.
 - Every file they write counts, except in `vendor` and where a `.gitignore` of the project excludes it. One above the project does not count: a cache that only it excludes shows as a change at every run.
 - Keep the files they write out of `exclude`: the container does not have them, so they show as new at every run.

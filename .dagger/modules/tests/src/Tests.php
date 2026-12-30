@@ -553,12 +553,12 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('codegen fails when two of its commands change the same file, even with the same content')]
+    #[Doc('codegen fails when two of its commands change the same file, even with the same content, and names them')]
     public function codegenRefusesConflicts(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), codegen: ['echo one > api.md', 'echo one > api.md']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), codegen: ['touch other.md', 'echo one > api.md', 'echo one | tee api.md']);
 
-        self::assertFails($php->codegen()->stale(), 'conflict between changesets at path "api.md"', 'codegen with two commands on one file');
+        self::assertFails($php->codegen()->stale(), 'conflict between "echo one > api.md" and "echo one | tee api.md"', 'codegen with two commands on one file');
     }
 
     #[DaggerFunction, Check]

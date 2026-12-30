@@ -35,6 +35,7 @@ use function explode;
 use function implode;
 use function in_array;
 use function ltrim;
+use function preg_replace_callback;
 use function random_bytes;
 use function rtrim;
 use function str_pad;
@@ -457,7 +458,26 @@ final class Php
             $this->codegen,
         );
 
-        return $this->changes(null)->withChangesets($changes, ChangesetsMergeConflict::FAIL_EARLY);
+        $merged = $this->changes(null)->withChangesets($changes, ChangesetsMergeConflict::FAIL_EARLY);
+
+        try {
+            $merged->sync();
+        } catch (QueryError $error) {
+            // The engine names the Changesets in conflict by their position in the list.
+            $command = fn (string $position): string => "\"{$this->codegen[(int) $position]}\"";
+            $message = preg_replace_callback(
+                '/changesets (\d+) and (\d+)/',
+                static fn (array $pair): string => "{$command($pair[1])} and {$command($pair[2])}",
+                $error->getMessage(),
+            );
+            if ($message === $error->getMessage()) {
+                throw $error;
+            }
+
+            throw new RuntimeException("{$message}\nJoin with && the commands of the codegen setting that change the same file.", previous: $error);
+        }
+
+        return $merged;
     }
 
     /**
