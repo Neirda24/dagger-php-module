@@ -241,7 +241,7 @@ final class Tests
         self::assertPasses($php->csFixer()->stale(), 'cs-fixer');
         self::assertPasses($php->rector()->stale(), 'rector');
         self::assertPasses($php->magoFormat()->stale(), 'mago-format');
-        self::assertPasses($php->generatorCommands()->stale(), 'generator-commands');
+        self::assertPasses($php->codegen()->stale(), 'codegen');
     }
 
     #[DaggerFunction, Check]
@@ -533,32 +533,41 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
-    #[Doc('The generatorCommands run in order, each on the result of the one before, and change nothing once their files are up to date')]
-    public function generatorCommandsWriteFiles(): void
+    #[Doc('codegen returns the changes of all its commands, and none once their files are up to date')]
+    public function codegenWritesFiles(): void
     {
         $source = $this->fixture('minimal')->withNewFile('docs/api.md', "one\n")->withNewFile('docs/removed.md', '');
-        $commands = ['echo one > docs/api.md && rm -f docs/removed.md', 'echo two >> docs/api.md'];
+        $commands = ['echo one > docs/api.md && echo two >> docs/api.md', 'rm -f docs/removed.md'];
 
-        $stale = PhpModule::php(ws: $this->ws, source: $source, generatorCommands: $commands)->generatorCommands();
-        self::assertFails($stale->stale(), self::STALE, 'generator-commands on files out of date');
+        $stale = PhpModule::php(ws: $this->ws, source: $source, codegen: $commands)->codegen();
+        self::assertFails($stale->stale(), self::STALE, 'codegen on files out of date');
 
         $after = $stale->changeset()->after();
         $page = $after->file('docs/api.md')->contents();
         if ("one\ntwo\n" !== $page || ['api.md'] !== $after->directory('docs')->entries()) {
-            throw new RuntimeException("generator-commands should write \"one, two\" to docs/api.md and remove docs/removed.md, the page holds:\n{$page}");
+            throw new RuntimeException("codegen should write \"one, two\" to docs/api.md and remove docs/removed.md, the page holds:\n{$page}");
         }
 
-        $upToDate = PhpModule::php(ws: $this->ws, source: $after, generatorCommands: $commands);
-        self::assertPasses($upToDate->generatorCommands()->stale(), 'generator-commands on files up to date');
+        $upToDate = PhpModule::php(ws: $this->ws, source: $after, codegen: $commands);
+        self::assertPasses($upToDate->codegen()->stale(), 'codegen on files up to date');
     }
 
     #[DaggerFunction, Check]
-    #[Doc('A command of generatorCommands that fails fails the generator, whatever the others wrote')]
-    public function failingGeneratorCommandFails(): void
+    #[Doc('codegen fails when two of its commands change the same file, even with the same content')]
+    public function codegenRefusesConflicts(): void
     {
-        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), generatorCommands: ['touch written.txt', 'echo no such schema >&2; exit 3']);
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), codegen: ['echo one > api.md', 'echo one > api.md']);
 
-        self::assertFails($php->generatorCommands()->stale(), 'no such schema', 'generator-commands with a failing command');
+        self::assertFails($php->codegen()->stale(), 'conflict between changesets at path "api.md"', 'codegen with two commands on one file');
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('codegen fails when one of its commands fails, whatever the others write')]
+    public function codegenReportsAFailingCommand(): void
+    {
+        $php = PhpModule::php(ws: $this->ws, source: $this->fixture('minimal'), codegen: ['touch written.txt', 'echo no such schema >&2; exit 3']);
+
+        self::assertFails($php->codegen()->stale(), 'no such schema', 'codegen with a failing command');
     }
 
     #[DaggerFunction, Check]

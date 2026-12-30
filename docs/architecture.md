@@ -9,7 +9,7 @@ One module, `php`, exposes one object, `Php`. Its constructor reads the project'
 | Role | Functions | Contract |
 |---|---|---|
 | Check | `composer-validate`, `composer-audit`, `test`, `commands`, `phpstan`, `phpcs`, `mago-lint`, `mago-analyze` | Returns `void`, and passes without running anything when its tool is not configured |
-| Generator | `cs-fixer`, `rector`, `mago-format`, `generator-commands` | Returns the changes as a `Changeset`, empty when its tool or its setting is not configured; `dagger check` runs its `stale` check |
+| Generator | `cs-fixer`, `rector`, `mago-format`, `codegen` | Returns the changes as a `Changeset`, empty when its tool or its setting is not configured; `dagger check` runs its `stale` check |
 | Function | `info`, `container`, `phpunit`, `coverage`, `phpstan-baseline`, `php-version` | Called with `dagger api call`, or from another module |
 
 Every tool takes an optional `args`, which replaces the `<tool>Args` setting. `dagger check` passes none, so it does the global pass that the project configures; `dagger api call` runs the same tool on a part of the project.
@@ -37,8 +37,8 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 ### Lists of objects
 
 - Where: [dagger/php-sdk#71](https://github.com/dagger/php-sdk/pull/71) for the client, [dagger/dagger#14324](https://github.com/dagger/dagger/pull/14324) for the settings, both open.
-- Today: a PHP module that passes `services` to this one passes their IDs, and `dagger module settings` does not show the `services` setting, which is written by hand.
-- Once upstream: a PHP module passes the services themselves, and `dagger module settings php services …` works.
+- Today: a PHP module that passes `services` to this one passes their IDs, `codegen` merges its Changesets by their IDs, and `dagger module settings` does not show the `services` setting, which is written by hand.
+- Once upstream: a PHP module passes the services themselves, `codegen` passes the Changesets, and `dagger module settings php services …` works.
 
 ### Collections
 

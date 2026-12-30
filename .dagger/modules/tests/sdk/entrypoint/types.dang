@@ -150,13 +150,18 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
-          function("generatorCommandsWriteFiles", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("The generatorCommands run in order, each on the result of the one before, and change nothing once their files are up to date")
+          function("codegenWritesFiles", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("codegen returns the changes of all its commands, and none once their files are up to date")
             .withCheck
         )
         .withFunction(
-          function("failingGeneratorCommandFails", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("A command of generatorCommands that fails fails the generator, whatever the others wrote")
+          function("codegenRefusesConflicts", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("codegen fails when two of its commands change the same file, even with the same content")
+            .withCheck
+        )
+        .withFunction(
+          function("codegenReportsAFailingCommand", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("codegen fails when one of its commands fails, whatever the others write")
             .withCheck
         )
         .withFunction(

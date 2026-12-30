@@ -3,7 +3,7 @@
 type ModuleTypes {
   pub all: [TypeDef!]! {
     [
-      typeDef.withObject("Php", description: "PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the commands that write files")
+      typeDef.withObject("Php", description: "PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project")
         .withField("phpVersion", typeDef.withKind(TypeDefKind.STRING_KIND), description: "PHP minor version the project runs on. Empty with the base setting, which brings its own")
         .withFunction(
           function("info", typeDef.withKind(TypeDefKind.STRING_KIND))
@@ -91,8 +91,8 @@ type ModuleTypes {
             .withArg("args", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Arguments of this run, instead of those of the rectorArgs setting", defaultValue: ("[]" :: Dagger.JSON!))
         )
         .withFunction(
-          function("generatorCommands", typeDef.withObject("Changeset"))
-            .withDescription("Run the commands of the generatorCommands setting in order, each on the result of the one before")
+          function("codegen", typeDef.withObject("Changeset"))
+            .withDescription("Run the commands of the codegen setting in parallel, and return all their changes. Fails when two of them change the same file")
             .withGenerator
         )
         .withConstructor(
@@ -115,7 +115,7 @@ type ModuleTypes {
             .withArg("setup", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands to run in the project once it is installed, such as the build of a cache or of assets", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("services", typeDef.withListOf(typeDef.withObject("Service")), description: "Services that the checks, generators and functions reach by their hostname, such as a database", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("commands", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands of the commands check, such as the linters of a framework", defaultValue: ("[]" :: Dagger.JSON!))
-            .withArg("generatorCommands", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands that write files to commit, such as a generated documentation, for the generatorCommands generator", defaultValue: ("[]" :: Dagger.JSON!))
+            .withArg("codegen", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Shell commands of the codegen generator, which write files to commit, such as a generated documentation. They run in parallel: join with && those that depend on each other", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("phpunitArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Default arguments of PHPUnit, for the test check and for the phpunit and coverage functions", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("phpstanArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Default arguments of phpstan analyse", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("phpcsArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Default arguments of phpcs", defaultValue: ("[]" :: Dagger.JSON!))

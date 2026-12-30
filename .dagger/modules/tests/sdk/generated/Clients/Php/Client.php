@@ -11,7 +11,7 @@ namespace Dagger\Clients\Php;
 final class Client
 {
     /**
-     * PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the commands that write files
+     * PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project
      */
     public static function php(
         \Dagger\Workspace $ws,
@@ -32,7 +32,7 @@ final class Client
         ?array $setup = [],
         ?array $services = null,
         ?array $commands = [],
-        ?array $generatorCommands = [],
+        ?array $codegen = [],
         ?array $phpunitArgs = [],
         ?array $phpstanArgs = [],
         ?array $phpcsArgs = [],
@@ -94,8 +94,8 @@ final class Client
         if (null !== $commands) {
         $innerQueryBuilder->setArgument('commands', $commands);
         }
-        if (null !== $generatorCommands) {
-        $innerQueryBuilder->setArgument('generatorCommands', $generatorCommands);
+        if (null !== $codegen) {
+        $innerQueryBuilder->setArgument('codegen', $codegen);
         }
         if (null !== $phpunitArgs) {
         $innerQueryBuilder->setArgument('phpunitArgs', $phpunitArgs);

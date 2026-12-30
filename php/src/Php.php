@@ -11,6 +11,7 @@ use Dagger\Attribute\Doc;
 use Dagger\Attribute\Generate;
 use Dagger\Attribute\ListOfType;
 use Dagger\Changeset;
+use Dagger\ChangesetsMergeConflict;
 use Dagger\Container;
 use Dagger\Directory;
 use Dagger\File;
@@ -43,7 +44,7 @@ use function trim;
 use function Dagger\core;
 
 #[DaggerObject]
-#[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the commands that write files')]
+#[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project')]
 final class Php
 {
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
@@ -92,7 +93,7 @@ final class Php
      * @param list<string> $setup
      * @param list<Service> $services
      * @param list<string> $commands
-     * @param list<string> $generatorCommands
+     * @param list<string> $codegen
      * @param list<string> $phpunitArgs
      * @param list<string> $phpstanArgs
      * @param list<string> $phpcsArgs
@@ -148,8 +149,8 @@ final class Php
         #[Doc('Shell commands of the commands check, such as the linters of a framework')]
         private array $commands = [],
         #[ListOfType('string')]
-        #[Doc('Shell commands that write files to commit, such as a generated documentation, for the generatorCommands generator')]
-        private array $generatorCommands = [],
+        #[Doc('Shell commands of the codegen generator, which write files to commit, such as a generated documentation. They run in parallel: join with && those that depend on each other')]
+        private array $codegen = [],
         #[ListOfType('string')]
         #[Doc('Default arguments of PHPUnit, for the test check and for the phpunit and coverage functions')]
         private array $phpunitArgs = [],
@@ -447,19 +448,16 @@ final class Php
     }
 
     #[DaggerFunction, Generate]
-    #[Doc('Run the commands of the generatorCommands setting in order, each on the result of the one before')]
-    public function generatorCommands(): Changeset
+    #[Doc('Run the commands of the codegen setting in parallel, and return all their changes. Fails when two of them change the same file')]
+    public function codegen(): Changeset
     {
-        if ([] === $this->generatorCommands) {
-            return $this->changes(null);
-        }
+        // The PHP client does not turn the objects of a list into their ID.
+        $changes = array_map(
+            fn (string $command): string => $this->changes($this->env->withExec(['sh', '-c', $command]))->id()->getValue(),
+            $this->codegen,
+        );
 
-        $env = $this->env;
-        foreach ($this->generatorCommands as $command) {
-            $env = $env->withExec(['sh', '-c', $command]);
-        }
-
-        return $this->changes($env);
+        return $this->changes(null)->withChangesets($changes, ChangesetsMergeConflict::FAIL_EARLY);
     }
 
     /**
@@ -557,7 +555,7 @@ final class Php
                 'cs-fixer' => $tool('csFixer', $this->csFixerArgs),
                 'rector' => $tool('rector', $this->rectorArgs),
                 'mago-format' => $tool('mago', []),
-                'generator-commands' => [] === $this->generatorCommands ? 'nothing to run: no generatorCommands setting' : count($this->generatorCommands) . ' of the generatorCommands setting',
+                'codegen' => [] === $this->codegen ? 'nothing to run: no codegen setting' : count($this->codegen) . ' of the codegen setting',
             ],
         ];
 
