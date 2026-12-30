@@ -40,6 +40,12 @@ The PHP SDK lacks features that the Go, Python and TypeScript SDKs have. A chang
 - Today: a PHP module that passes `services` to this one passes their IDs, `codegen` merges its Changesets by their IDs, and `dagger module settings` does not show the `services` setting, which is written by hand.
 - Once upstream: a PHP module passes the services themselves, `codegen` passes the Changesets, and `dagger module settings php services …` works.
 
+### Check reports
+
+- Where: [dagger/dagger#13991](https://github.com/dagger/dagger/issues/13991), open, with no design yet. The more general "return an error and a value" is [discussion 12230](https://github.com/dagger/dagger/discussions/12230).
+- Today: a check returns `void`. The engine has a `Check.report` field, which nothing fills. A failed PHPUnit run therefore exports nothing, and the README gives a Dagger script that exports the reports, then exits with the code of PHPUnit.
+- Once upstream: the `test` check carries its JUnit and coverage reports, and the script leaves the README.
+
 ### Collections
 
 - Where: branch `feat/collections`. It adds `#[Collection]`, `#[Keys]`, `#[Get]` and `#[Delta]`, the names the Java and TypeScript SDKs use, and lets a check require its enclosing collection. Upstream has nothing: no issue in dagger/php-sdk or dagger/dagger asks for them, and dagger/dagger#14449 brought collections to the Go, Python, TypeScript and Dang SDKs only. On v1.0.0-beta.32, a collection's selection flags work only for a module installed in `dagger.toml`, not with `-m`.
