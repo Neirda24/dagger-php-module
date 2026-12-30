@@ -14,6 +14,11 @@ type ModuleTypes {
             .withDescription("The project with PHP, its extensions and its Composer dependencies installed")
         )
         .withFunction(
+          function("cache", typeDef.withObject("Directory"))
+            .withDescription("The caches of PHPStan and PHP-CS-Fixer, to save in .dagger-php-cache at the root of the project: the tools start from it when the engine has no cache")
+            .withArg("ws", typeDef.withObject("Workspace"), description: "The workspace, filled in by Dagger, which caches no function that takes it")
+        )
+        .withFunction(
           function("composerValidate", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("Validate composer.json and check that composer.lock is up to date")
             .withCheck

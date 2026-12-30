@@ -50,6 +50,16 @@ class Php extends \Dagger\Client\AbstractObject implements \Dagger\Client\IdAble
     }
 
     /**
+     * The caches of PHPStan and PHP-CS-Fixer, to save in .dagger-php-cache at the root of the project: the tools start from it when the engine has no cache
+     */
+    public function cache(\Dagger\Workspace $ws): \Dagger\Directory
+    {
+        $innerQueryBuilder = new \Dagger\Client\QueryBuilder('cache');
+        $innerQueryBuilder->setArgument('ws', $ws);
+        return new \Dagger\Directory($this->client, $this->queryBuilderChain->chain($innerQueryBuilder));
+    }
+
+    /**
      * Validate composer.json and check that composer.lock is up to date
      */
     public function composerValidate(): \Dagger\Check

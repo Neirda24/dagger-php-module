@@ -452,14 +452,7 @@ final class Tests
     #[Doc('PHP-CS-Fixer finds the cache of its last run, which is not one of its changes, and no other tool mounts it')]
     public function keepsTheCsFixerCache(): void
     {
-        // Its only change is what the last run left in the cache file.
-        $base = core()->container()->from('php:8.4-cli')->withNewFile('/usr/local/bin/php-cs-fixer', <<<'SH'
-            #!/bin/sh
-            for arg in "$@"; do case "$arg" in --cache-file=*) cache="${arg#*=}" ;; esac; done
-            touch "$cache"
-            cp "$cache" last.txt
-            cp run.txt "$cache"
-            SH, permissions: 0o755);
+        $base = self::fakeCsFixer();
         $source = self::project(['name' => 'acme/cs-fixer-cache'])->withNewFile('.php-cs-fixer.php', '');
         $fix = fn (string $run): Changeset => PhpModule::php(ws: $this->ws, source: $source->withNewFile('run.txt', $run), base: $base)
             ->csFixer()->changeset();
@@ -477,6 +470,37 @@ final class Tests
         }
 
         PhpModule::php(ws: $this->ws, source: $source, base: $base)->container()->withExec(['test', '!', '-e', '/tmp/php-cs-fixer'])->sync();
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('The cache function saves the caches in a directory that Git ignores, from which a tool starts when its volume is empty, and only then')]
+    public function restoresTheSavedCaches(): void
+    {
+        $base = self::fakeCsFixer();
+        $source = self::project(['name' => 'acme/saved-cache'])->withNewFile('.php-cs-fixer.php', '');
+        // An environment that no run used has empty volumes, as a new engine does.
+        $php = fn (string $environment, Directory $source): Php => PhpModule::php(ws: $this->ws, source: $source, base: $base, environment: ["NAME={$environment}"]);
+        $last = static fn (string $environment, string $run, Directory $source): string => $php($environment, $source->withNewFile('run.txt', $run))
+            ->csFixer()->changeset()->after()->file('last.txt')->contents();
+        $volume = static fn (Directory $caches): string => trim($caches->glob('cs-fixer-*')[0] ?? throw new RuntimeException('The cache of PHP-CS-Fixer is not saved'), '/');
+
+        [$used, $new] = [bin2hex(random_bytes(8)), bin2hex(random_bytes(8))];
+        $last($used, 'first', $source);
+        $saved = $php($used, $source)->cache($this->ws);
+        if ("*\n" !== $saved->file('.gitignore')->contents()) {
+            throw new RuntimeException('Git should ignore the saved caches');
+        }
+
+        $name = $volume($php($new, $source)->cache($this->ws));
+        $restored = $source->withDirectory(".dagger-php-cache/{$name}", $saved->directory($volume($saved)));
+        foreach (['second' => 'first', 'third' => 'second'] as $run => $expected) {
+            $actual = $last($new, $run, $restored);
+            if ($expected !== $actual) {
+                throw new RuntimeException("The {$run} run should find the cache of the {$expected} one, it found \"{$actual}\"");
+            }
+        }
+
+        $php($new, $restored)->container()->withExec(['test', '!', '-e', '.dagger-php-cache'])->sync();
     }
 
     #[DaggerFunction, Check]
@@ -811,6 +835,18 @@ final class Tests
     {
         return core()->container()->from('php:8.4-cli')
             ->withNewFile('/usr/local/bin/phpstan', "#!/bin/sh\ntouch phpstan-baseline.neon\n{$script}\n", permissions: 0o755);
+    }
+
+    // Its only change is last.txt, what the last run left in the cache file.
+    private static function fakeCsFixer(): Container
+    {
+        return core()->container()->from('php:8.4-cli')->withNewFile('/usr/local/bin/php-cs-fixer', <<<'SH'
+            #!/bin/sh
+            for arg in "$@"; do case "$arg" in --cache-file=*) cache="${arg#*=}" ;; esac; done
+            touch "$cache"
+            cp "$cache" last.txt
+            cp run.txt "$cache"
+            SH, permissions: 0o755);
     }
 
     private static function publish(CacheVolume $releases, string $version): void

@@ -294,6 +294,55 @@ jobs:
 - `dagger check` runs the tests too. In a job next to this one, leave them out with `args: --skip php/test`.
 - On your machine, save the script to a file and run `dagger <file>`.
 
+### Caches between jobs
+
+A new engine, in CI or after a reset of Docker, has no cache of PHPStan and PHP-CS-Fixer. The `cache` function saves both in the project, from its root:
+
+```shell
+dagger api call php cache -o .dagger-php-cache
+```
+
+The tools start from this directory when the engine has no cache, and leave it alone otherwise. They never write to it: run the command again to update it. It holds its own `.gitignore`, and the module leaves it out of the project.
+
+On GitHub Actions:
+
+```yaml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: .dagger-php-cache
+          key: dagger-php-${{ github.run_id }}
+          restore-keys: dagger-php-
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0
+          verb: check
+      - if: ${{ !cancelled() }}
+        run: dagger api call php cache -o .dagger-php-cache
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() }}
+        with:
+          path: .dagger-php-cache
+          key: dagger-php-${{ github.run_id }}
+```
+
+On GitLab CI, in a job that can already run Dagger:
+
+```yaml
+check:
+  cache:
+    key: dagger-php
+    paths: [.dagger-php-cache]
+    when: always
+  script:
+    - dagger check
+  after_script:
+    - dagger api call php cache -o .dagger-php-cache
+```
+
+In a [matrix](#matrix), add the name of the environment to the key, and `--env` to the command.
+
 ### Matrix
 
 An environment overlays the settings. One row of the matrix is one environment, which you can also run on your machine with `dagger check --env sf64`. Here, a Symfony bundle is tested on two versions of Symfony: `symfony/flex`, installed globally, reads `SYMFONY_REQUIRE` and keeps every Symfony package on that version.
@@ -391,6 +440,7 @@ The PHP client cannot send a list of objects yet: `services` takes IDs, `[$datab
 - **Cache.** A check runs again when a file or a setting of the project changes: `exclude = ["docs", "*.md"]` keeps the documentation from counting. The dependencies install before the sources arrive, so editing a source file does not reinstall them.
 - **PHPStan cache.** `phpstan` and `phpstan-baseline` keep PHPStan's result cache from one run to the next, one for each `version`, `dependencies`, `minimumStability`, `environment` and `phpstanArgs`. Two runs on the same cache, such as two checkouts of the project, wait for each other. PHPStan run from `commands` or `container` starts without it.
 - **PHP-CS-Fixer cache.** `cs-fixer` keeps its cache in the same way, with `csFixerArgs` instead of `phpstanArgs`, so it skips the files it already knows to be clean. A new version of PHP or PHP-CS-Fixer, or other rules, empties it, but not a change to the code of a custom fixer: turn it off with `->setUsingCache(false)` in the configuration file, or `--using-cache=no` in `csFixerArgs`.
+- **Caches outside Docker.** The engine holds both caches, so they go with it. [Save them](#caches-between-jobs) in the project to find them again after a reset of Docker.
 - **Your Dagger modules.** The tools do not see `.dagger`. When the configuration of one of them covers your own modules, as the finder of PHP-CS-Fixer can, take their sources back with `exclude = ["!.dagger/modules/*/src"]`, or `["!.dagger/src"]` for a module migrated from Dagger 0.x. What `.gitignore` excludes stays out, such as the `vendor` of a module: PHPStan does not find the classes of Dagger there.
 - **New releases.** With `HIGHEST`, `LOWEST`, or no `composer.lock`, the module asks Composer at every run which versions it would install, and installs again when the answer changes.
 - **Cold start.** A CI job on a new engine pulls the images and compiles the extensions, about a minute with `intl` and `zip`. Put several commands in one job, or point `base` at an image that has the extensions.

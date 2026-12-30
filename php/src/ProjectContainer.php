@@ -30,11 +30,14 @@ final class ProjectContainer
 {
     public const WORKDIR = '/app';
     public const COMPOSER = '/usr/local/bin/composer';
-    public const CS_FIXER_CACHE = '/tmp/php-cs-fixer';
+    /** The directory of each tool that has a cache. */
+    public const CACHES = ['phpstan' => '/tmp/phpstan', 'cs-fixer' => '/tmp/php-cs-fixer'];
 
     private const COMPOSER_IMAGE = 'composer:2';
     private const COMPOSER_HOME = '/composer';
     private const EXTENSION_INSTALLER_IMAGE = 'mlocati/php-extension-installer:2';
+    private const SAVED_CACHE = '/tmp/dagger-php-cache';
+    private const RESTORE_CACHE = 'if [ -d "$1" ] && [ -z "$(ls -A "$2")" ]; then cp -R "$1/." "$2"; fi';
     private const INI_DIR = '/etc/dagger-php';
     // Downloads the binary of the mago package with a vendor-only autoloader, as the root autoload paths come with the sources.
     private const MAGO_DOWNLOAD = <<<'SH'
@@ -165,16 +168,37 @@ final class ProjectContainer
         return $env;
     }
 
-    /** Locked, as two PHPStan runs on one cache fail at random, and apart from the other layers, where every tool would wait for the lock. */
-    public static function withPhpstanCache(Container $env, string $key): Container
+    /** Locked, as two PHPStan runs on one cache fail at random, mounted for its tool only, as the others would wait for the lock, and filled from the saved cache while it is empty. */
+    public static function withCache(Container $env, string $tool, string $name, ?Directory $saved): Container
     {
-        return $env->withMountedCache('/tmp/phpstan', core()->cacheVolume('dagger-php-phpstan-' . hash('xxh3', $key)), sharing: CacheSharingMode::LOCKED);
+        $path = self::CACHES[$tool];
+        $env = $env->withMountedCache($path, core()->cacheVolume("dagger-php-{$name}"), sharing: CacheSharingMode::LOCKED);
+        if (null === $saved) {
+            return $env;
+        }
+
+        return $env
+            ->withMountedDirectory(self::SAVED_CACHE, $saved->filter(include: ["{$name}/**"]))
+            ->withExec(['sh', '-c', self::RESTORE_CACHE, 'sh', self::SAVED_CACHE . "/{$name}", $path])
+            ->withoutMount(self::SAVED_CACHE);
     }
 
-    /** Outside the project, so that the cache file is not one of the changes, and locked, as two runs write to the same file. */
-    public static function withCsFixerCache(Container $env, string $key): Container
+    /**
+     * @param array<string, string> $names the name of the cache of each tool
+     */
+    public static function savedCaches(Container $env, array $names, ?Directory $saved): Directory
     {
-        return $env->withMountedCache(self::CS_FIXER_CACHE, core()->cacheVolume('dagger-php-cs-fixer-' . hash('xxh3', $key)), sharing: CacheSharingMode::LOCKED);
+        // A volume changes without the engine knowing.
+        $env = $env->withEnvVariable('DAGGER_PHP_SAVED_AT', bin2hex(random_bytes(8)));
+        // The directory keeps itself out of Git.
+        $caches = core()->directory()->withNewFile('.gitignore', "*\n");
+        foreach ($names as $tool => $name) {
+            $caches = $caches->withDirectory($name, self::withCache($env, $tool, $name, $saved)
+                ->withExec(['cp', '-R', self::CACHES[$tool] . '/.', self::SAVED_CACHE])
+                ->directory(self::SAVED_CACHE));
+        }
+
+        return $caches;
     }
 
     /**
