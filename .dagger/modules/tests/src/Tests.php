@@ -479,6 +479,38 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('An exclude pattern that starts with ! takes back a directory left out by default, and nothing next to it')]
+    public function excludeTakesAPathBack(): void
+    {
+        // The engine filters a project of the workspace and a source argument in two different ways.
+        $exclude = ['!.dagger/modules/*/src'];
+        $projects = [
+            'the workspace' => PhpModule::php(ws: $this->ws, path: '.', version: '8.3', exclude: $exclude),
+            'source' => PhpModule::php(ws: $this->ws, source: $this->ws->directory('/', include: ['.dagger']), version: '8.3', exclude: $exclude),
+        ];
+
+        foreach ($projects as $name => $php) {
+            $kept = $php->container()->directory('.')->glob('.dagger/modules/tests/*');
+            if (['.dagger/modules/tests/src/'] !== $kept) {
+                throw new RuntimeException("{$name}: only .dagger/modules/tests/src should come back, the project holds: " . implode(', ', $kept));
+            }
+        }
+    }
+
+    #[DaggerFunction, Check]
+    #[Doc('An exclude pattern that starts with ! does not take back what .gitignore excludes, even when Git tracks it')]
+    public function excludeLeavesIgnoredPathsOut(): void
+    {
+        // Git tracks this file: the engine applies .gitignore to the files of the disk, not to those of withNewFile.
+        $this->fixture('minimal')->file('var/ignored.txt')->sync();
+
+        $kept = PhpModule::php(ws: $this->ws, path: 'tests/fixtures/minimal', exclude: ['!var'])->container()->directory('.')->glob('var/**');
+        if ([] !== $kept) {
+            throw new RuntimeException('var should stay out, the project holds: ' . implode(', ', $kept));
+        }
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('The LOWEST dependencies setting installs older versions than composer.lock')]
     public function installsLowestDependencies(): void
     {

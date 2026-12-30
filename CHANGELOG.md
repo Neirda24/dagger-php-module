@@ -21,5 +21,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `commands` lists shell commands of the project, such as the linters of its framework. The `php/commands` check runs them all, and names every one that fails.
 - `services` binds services, such as a database, to the project container under their hostname.
 - Settings of the environment: `path`, `version`, `base`, `extensions`, `packages`, `ini`, `environment`, `dependencies` (`LOCKED`, `LOWEST` or `HIGHEST`), `minimumStability`, `installFlags`, `globalPackages`, `composerAuth` and `exclude`. One that would have no effect fails instead: `version` with `base`, `minimumStability` with `LOCKED`, and an `environment` entry without `=`.
+- An `exclude` pattern that starts with `!` takes back a path that the module leaves out by default, such as `!.dagger/modules/*/src`.
 - When `composer.lock` does not decide the versions, the module asks Composer at every run which ones it would install, so a release published since the last run reaches the checks. The same answer keeps the install and the checks cached.
 - A `tests` module and fixtures in `tests/fixtures`, run with `dagger check`.

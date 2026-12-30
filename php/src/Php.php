@@ -137,7 +137,7 @@ final class Php
         #[Doc('Composer packages to install globally before the project, as vendor/package, optionally followed by a constraint after :, = or a space. Their plugins are allowed, and their binaries are in the PATH')]
         array $globalPackages = [],
         #[ListOfType('string')]
-        #[Doc('Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules')]
+        #[Doc('Paths to leave out of the project, on top of vendor, .dagger, .git and node_modules. A pattern that starts with ! takes a path back')]
         array $exclude = [],
         #[ListOfType('string')]
         #[Doc('Shell commands to run in the project once it is installed, such as the build of a cache or of assets')]
