@@ -448,6 +448,19 @@ final class Tests
     }
 
     #[DaggerFunction, Check]
+    #[Doc('An exclude pattern that starts with ! does not take back what .gitignore excludes, even when Git tracks it')]
+    public function excludeLeavesIgnoredPathsOut(): void
+    {
+        // Git tracks this file: the engine applies .gitignore to the files of the disk, not to those of withNewFile.
+        $this->fixture('minimal')->file('var/ignored.txt')->sync();
+
+        $kept = PhpModule::php(ws: $this->ws, path: 'tests/fixtures/minimal', exclude: ['!var'])->container()->directory('.')->glob('var/**');
+        if ([] !== $kept) {
+            throw new RuntimeException('var should stay out, the project holds: ' . implode(', ', $kept));
+        }
+    }
+
+    #[DaggerFunction, Check]
     #[Doc('The LOWEST dependencies setting installs older versions than composer.lock')]
     public function installsLowestDependencies(): void
     {

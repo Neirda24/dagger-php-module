@@ -125,6 +125,11 @@ type ModuleTypes {
             .withCheck
         )
         .withFunction(
+          function("excludeLeavesIgnoredPathsOut", typeDef.withKind(TypeDefKind.VOID_KIND))
+            .withDescription("An exclude pattern that starts with ! does not take back what .gitignore excludes, even when Git tracks it")
+            .withCheck
+        )
+        .withFunction(
           function("installsLowestDependencies", typeDef.withKind(TypeDefKind.VOID_KIND))
             .withDescription("The LOWEST dependencies setting installs older versions than composer.lock")
             .withCheck

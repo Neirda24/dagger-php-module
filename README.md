@@ -331,7 +331,7 @@ The PHP client cannot send a list of objects yet: `services` takes IDs, `[$datab
 - **New releases.** With `HIGHEST`, `LOWEST`, or no `composer.lock`, the module asks Composer at every run which versions it would install, and installs again when the answer changes.
 - **Cold start.** A CI job on a new engine pulls the images and compiles the extensions, about a minute with `intl` and `zip`. Put several commands in one job, or point `base` at an image that has the extensions.
 - **Generators.** Run them from the root of the project, or above: Dagger applies no change above the current directory, so from elsewhere a generator that has changes to apply fails and says where to go. When two of them change the same file, `dagger generate` refuses to merge: run one at a time.
-- **Git.** `.git` never enters the container, so Composer cannot guess the version of the project. When a requirement needs it, add `COMPOSER_ROOT_VERSION=8.3.x-dev` to `environment`.
+- **Git.** Composer installs without `.git`, even when `exclude` takes it back, so it cannot guess the version of the project. When a requirement needs it, add `COMPOSER_ROOT_VERSION=8.3.x-dev` to `environment`.
 - **Path repositories.** Composer finds the ones inside the project, not those above it.
 - **Images.** The Debian-based `php` images are the default. Alpine works through `base`, but is not tested. Dagger runs Linux containers only.
 
