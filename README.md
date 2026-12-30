@@ -91,6 +91,8 @@ dagger api call php coverage export --path=coverage                            #
 dagger api call php phpstan-baseline export --path=phpstan-baseline.neon       # the current errors
 ```
 
+`coverage` exports nothing when a test fails. To get the reports in that case too, see [PHPUnit reports](#phpunit-reports).
+
 ## Prepare the project
 
 An application often needs more than its dependencies: a warm cache, compiled assets, a database. The install skips the scripts of `composer.json` (`--no-scripts`), and `info` names those your project declares. List the commands your checks need in `setup`:
@@ -256,6 +258,41 @@ jobs:
 ```
 
 Call the action once per job, and run any other Dagger command in a `run:` step: a second call fails with the 1.0 CLI.
+
+### PHPUnit reports
+
+A failed test stops a Dagger call before it exports anything. A Dagger script goes on: this job shows the tests in the testdox format, uploads the JUnit, clover and HTML reports whatever the result, and fails with the exit code of PHPUnit. It needs `extensions = ["pcov"]` in the settings, and a `<source>` in the PHPUnit configuration for the coverage.
+
+```yaml
+jobs:
+  phpunit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dagger/dagger-for-github@v8.4.1
+        with:
+          version: v1.0.0
+          dagger-flags: --progress report
+          shell: |
+            run=$(php | container | with-exec --expect ANY -- phpunit --testdox --colors=always --testdox-text /reports/testdox.txt --log-junit /reports/junit.xml --coverage-html /reports/html --coverage-clover /reports/clover.xml)
+            $run | stdout
+            $run | directory /reports | export reports
+            .exit $($run | exit-code)
+      - name: Show the tests in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          { echo '```'; cat reports/testdox.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: phpunit
+          path: reports
+```
+
+- PHPUnit runs once: the last three lines of the script read its result.
+- The script calls PHPUnit itself, so `phpunitArgs` does not apply: add your arguments to its command. It cannot hold a single quote, which the action does not escape.
+- `dagger check` runs the tests too. In a job next to this one, leave them out with `args: --skip php/test`.
+- On your machine, save the script to a file and run `dagger <file>`.
 
 ### Matrix
 
