@@ -38,6 +38,7 @@ final class Client
         ?array $phpcsArgs = [],
         ?array $csFixerArgs = [],
         ?array $rectorArgs = [],
+        ?string $reports = 'reports',
     ): Php {
         $__client = \Dagger\Dagger::getClientInstance();
         $__client->serve('/php', null);
@@ -111,6 +112,9 @@ final class Client
         }
         if (null !== $rectorArgs) {
         $innerQueryBuilder->setArgument('rectorArgs', $rectorArgs);
+        }
+        if (null !== $reports) {
+        $innerQueryBuilder->setArgument('reports', $reports);
         }
         return new \Dagger\Clients\Php\Php($__client, (new \Dagger\GraphQl\QueryBuilderChain())->chain($innerQueryBuilder));
     }

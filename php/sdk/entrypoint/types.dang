@@ -25,8 +25,8 @@ type ModuleTypes {
             .withArg("ws", typeDef.withObject("Workspace"), description: "The workspace, filled in by Dagger, which caches no function that takes it")
         )
         .withFunction(
-          function("test", typeDef.withKind(TypeDefKind.VOID_KIND))
-            .withDescription("Run the tests: calls the phpunit function without arguments")
+          function("test", typeDef.withObject("CheckResult"))
+            .withDescription("Run the tests and give their reports, for dagger check -y to write: junit.xml, and what phpunitArgs writes to /reports")
             .withCheck
         )
         .withFunction(
@@ -121,6 +121,7 @@ type ModuleTypes {
             .withArg("phpcsArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Default arguments of phpcs", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("csFixerArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Default arguments of php-cs-fixer fix", defaultValue: ("[]" :: Dagger.JSON!))
             .withArg("rectorArgs", typeDef.withListOf(typeDef.withKind(TypeDefKind.STRING_KIND)), description: "Default arguments of rector process", defaultValue: ("[]" :: Dagger.JSON!))
+            .withArg("reports", typeDef.withKind(TypeDefKind.STRING_KIND), description: "Directory of the project where dagger check -y writes the reports of the checks, one subdirectory for each tool", defaultValue: ("\"reports\"" :: Dagger.JSON!))
         ),
       typeDef.withEnum("Dependencies", description: "How Composer installs the dependencies")
         .withEnumMember("Locked", value: "locked", description: "composer install")

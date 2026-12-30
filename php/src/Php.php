@@ -12,9 +12,11 @@ use Dagger\Attribute\Generate;
 use Dagger\Attribute\ListOfType;
 use Dagger\Changeset;
 use Dagger\ChangesetsMergeConflict;
+use Dagger\CheckResult;
 use Dagger\Container;
 use Dagger\Directory;
 use Dagger\File;
+use Dagger\ReturnType;
 use Dagger\Secret;
 use Dagger\Service;
 use Dagger\Workspace;
@@ -35,6 +37,7 @@ use function explode;
 use function implode;
 use function in_array;
 use function ltrim;
+use function preg_match;
 use function preg_replace_callback;
 use function random_bytes;
 use function rtrim;
@@ -48,6 +51,7 @@ use function Dagger\core;
 #[Doc('PHP toolchain configured from composer.json: checks for Composer, PHPUnit, PHPStan, PHP_CodeSniffer, Mago and the commands of the project, generators for PHP-CS-Fixer, Rector, Mago and the code generation of the project')]
 final class Php
 {
+    private const REPORTS = '/reports';
     private const DEFAULT_EXCLUDE = ['vendor', '.dagger', '**/.git', '**/node_modules'];
 
     // The configuration files that make a tool run, in the order it looks for them.
@@ -169,6 +173,8 @@ final class Php
         #[ListOfType('string')]
         #[Doc('Default arguments of rector process')]
         private array $rectorArgs = [],
+        #[Doc('Directory of the project where dagger check -y writes the reports of the checks, one subdirectory for each tool')]
+        private string $reports = 'reports',
     ) {
         if (null !== $minimumStability && Dependencies::Locked === $dependencies) {
             throw new InvalidArgumentException('The minimumStability setting needs the dependencies setting LOWEST or HIGHEST: LOCKED runs composer install, which leaves composer.json as it is.');
@@ -285,12 +291,23 @@ final class Php
     }
 
     #[DaggerFunction, Check]
-    #[Doc('Run the tests: calls the phpunit function without arguments')]
-    public function test(): void
+    #[Doc('Run the tests and give their reports, for dagger check -y to write: junit.xml, and what phpunitArgs writes to /reports')]
+    public function test(): CheckResult
     {
-        if (true === $this->runs('phpunit', $this->phpunitArgs)) {
-            $this->phpunit()->sync();
+        if (false === $this->runs('phpunit', $this->phpunitArgs)) {
+            return core()->checkResult();
         }
+
+        $run = $this->env
+            ->withDirectory(self::REPORTS, core()->directory())
+            ->withExec(['phpunit', '--log-junit', self::REPORTS . '/junit.xml', ...$this->phpunitArgs], expect: ReturnType::ANY);
+
+        $exitCode = $run->exitCode();
+        $none = core()->directory();
+
+        return core()
+            ->checkResult($exitCode, 0 === $exitCode && \in_array('--testdox', $this->phpunitArgs, true) ? $run->stdout() : self::summary($run->stdout()))
+            ->withChanges($none->withDirectory("{$this->root}/{$this->reports}/phpunit", $run->directory(self::REPORTS))->changes($none));
     }
 
     /**
@@ -496,6 +513,12 @@ final class Php
     private static function args(array $args, array $default): array
     {
         return [] === $args ? $default : $args;
+    }
+
+    /** The result line of PHPUnit and its counts, which a cached run does not log again. */
+    private static function summary(string $output): string
+    {
+        return 1 === preg_match('/^OK \(.+\)$|^.+\RTests: .+$/m', $output, $matches) ? $matches[0] : '';
     }
 
     /**
